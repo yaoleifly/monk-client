@@ -93,6 +93,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
   font-weight: 650;
 }
 .wide { width: 100%; }
+.chat-search { width: 100%; margin: 10px 0; }
 .chat-list { overflow: auto; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
 .chat-item {
   display: flex;
@@ -194,6 +195,20 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 .reasoning pre { white-space: pre-wrap; max-height: 180px; overflow: auto; }
 .typing { color: var(--muted); }
 .usage-line { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.message-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+.message:hover .message-actions, .message-actions:focus-within { opacity: 1; }
+.message-actions button {
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .composer {
   padding: 14px 18px 18px;
   border-top: 1px solid var(--line);

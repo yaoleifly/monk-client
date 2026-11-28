@@ -99,6 +99,7 @@ export default function App() {
   const [workspacePath, setWorkspacePath] = useState('')
   const [tree, setTree] = useState<{ path: string; kind: 'file' | 'dir'; size: number }[]>([])
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [chatQuery, setChatQuery] = useState('')
 
   const requestChat = useRef<Record<string, string>>({})
   const activeRequest = useRef('')
@@ -137,6 +138,7 @@ export default function App() {
           : chat))
         setError(payload.error)
         setStreaming(false)
+        activeRequest.current = ''
       }
       if (payload.type === 'usage') {
         setChats((prev) => prev.map((chat) => chat.id === chatId
@@ -336,6 +338,36 @@ export default function App() {
     setActiveChatId(c.id)
   }
 
+  function renameChat() {
+    if (!activeChat) return
+    const title = window.prompt('会话名称', activeChat.title || '新会话')?.trim()
+    if (!title) return
+    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, title, updatedAt: Date.now() } : c))
+  }
+
+  function deleteChat() {
+    if (!activeChat) return
+    if (!window.confirm(`删除会话「${activeChat.title || '新会话'}」？本地消息记录会一起删除。`)) return
+    const remaining = chats.filter((c) => c.id !== activeChat.id)
+    const next = remaining.length ? remaining : [emptyChat()]
+    setChats(next)
+    setActiveChatId(next[0].id)
+  }
+
+  async function copyMessage(m: Message) {
+    await navigator.clipboard.writeText(m.content)
+  }
+
+  function deleteMessage(id: string) {
+    if (!activeChat) return
+    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, messages: c.messages.filter((m) => m.id !== id), updatedAt: Date.now() } : c))
+  }
+
+  const filteredChats = chats.filter((chat) => {
+    const q = chatQuery.trim().toLowerCase()
+    return !q || `${chat.title} ${chat.messages.map((m) => m.content).join(' ')}`.toLowerCase().includes(q)
+  })
+
   const filteredSkills = catalog.filter((s) => {
     const q = skillQuery.trim().toLowerCase()
     return !q || `${s.title} ${s.summary} ${s.slug} ${s.category}`.toLowerCase().includes(q)
@@ -380,8 +412,9 @@ export default function App() {
           </div>
         </div>
         <button className="primary wide" onClick={newChat}>新会话</button>
+        <input className="chat-search" value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="搜索会话" />
         <div className="chat-list">
-          {chats.map((chat) => (
+          {filteredChats.map((chat) => (
             <button key={chat.id} className={`chat-item ${chat.id === activeChat?.id ? 'active' : ''}`} onClick={() => setActiveChatId(chat.id)}>
               <span>{chat.title || '新会话'}</span>
               <small>{fmtTime(chat.updatedAt)}</small>
@@ -401,6 +434,8 @@ export default function App() {
             <div className="chat-sub">{activeSkills.length} 个 Skill · {attachments.length} 个文件上下文</div>
           </div>
           <div className="top-actions">
+            <button onClick={renameChat}>重命名</button>
+            <button onClick={deleteChat}>删除会话</button>
             <button onClick={regenerate} disabled={streaming || !activeChat?.messages.some((m) => m.role === 'user')}>重新生成</button>
             <select value={activeChat?.model || 'monk-coding'} onChange={(e) => activeChat && setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, model: e.target.value } : c))}>
               {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.hint}</option>)}
@@ -425,6 +460,12 @@ export default function App() {
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
               {m.content ? <Markdown text={m.content} /> : m.role === 'assistant' && streaming ? <div className="typing">正在生成…</div> : null}
               {m.usage && <div className="usage-line">tokens {m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)} · in {m.usage.prompt_tokens || 0} / out {m.usage.completion_tokens || 0}</div>}
+              {m.content && (
+                <div className="message-actions">
+                  <button onClick={() => copyMessage(m)}>复制</button>
+                  <button onClick={() => deleteMessage(m.id)}>删除</button>
+                </div>
+              )}
             </div>
           ))}
         </div>
