@@ -19,18 +19,22 @@ function settingsFile() {
   return path.join(app.getPath('userData'), 'monk-client-settings.json')
 }
 
-function encodeSecret(value?: string) {
+async function encodeSecret(value?: string) {
   if (!value) return value
   try {
-    if (safeStorage.isEncryptionAvailable()) return `enc:v1:${safeStorage.encryptString(value).toString('base64')}`
+    if (await safeStorage.isAsyncEncryptionAvailable()) {
+      const encrypted = await safeStorage.encryptStringAsync(value)
+      return `enc:v1:${encrypted.toString('base64')}`
+    }
   } catch {}
   return value
 }
 
-function decodeSecret(value?: string) {
+async function decodeSecret(value?: string) {
   if (!value?.startsWith('enc:v1:')) return value
   try {
-    return safeStorage.decryptString(Buffer.from(value.slice(7), 'base64'))
+    const decrypted = await safeStorage.decryptStringAsync(Buffer.from(value.slice(7), 'base64'))
+    return decrypted.result
   } catch {
     return ''
   }
@@ -39,8 +43,8 @@ function decodeSecret(value?: string) {
 async function readSettings(): Promise<Settings> {
   try {
     const raw = JSON.parse(await fs.readFile(settingsFile(), 'utf8')) as Settings
-    const decoded = { ...raw, apiKey: decodeSecret(raw.apiKey), sessionCookie: decodeSecret(raw.sessionCookie) }
-    const shouldMigrate = safeStorage.isEncryptionAvailable() && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
+    const decoded = { ...raw, apiKey: await decodeSecret(raw.apiKey), sessionCookie: await decodeSecret(raw.sessionCookie) }
+    const shouldMigrate = await safeStorage.isAsyncEncryptionAvailable() && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
     if (shouldMigrate) await writeSettings(decoded)
     return decoded
   } catch {
@@ -50,7 +54,7 @@ async function readSettings(): Promise<Settings> {
 
 async function writeSettings(next: Settings) {
   await fs.mkdir(path.dirname(settingsFile()), { recursive: true })
-  const stored = { ...next, apiKey: encodeSecret(next.apiKey), sessionCookie: encodeSecret(next.sessionCookie) }
+  const stored = { ...next, apiKey: await encodeSecret(next.apiKey), sessionCookie: await encodeSecret(next.sessionCookie) }
   await fs.writeFile(settingsFile(), JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 })
   await fs.chmod(settingsFile(), 0o600).catch(() => {})
 }
