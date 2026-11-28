@@ -65,6 +65,7 @@ export default function App() {
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [authSent, setAuthSent] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
   const [account, setAccount] = useState<any>(null)
   const [usage, setUsage] = useState<any>(null)
   const [opus, setOpus] = useState<any>(null)
@@ -157,15 +158,28 @@ export default function App() {
 
   async function startAuth() {
     setError('')
-    await window.monk.authStart(email.trim())
-    setAuthSent(true)
+    setAuthNotice('')
+    try {
+      await window.monk.authStart(email.trim())
+      setAuthSent(true)
+      setAuthNotice('验证码已发送，10 分钟内有效。')
+    } catch (error) {
+      setError(uiError(error))
+    }
   }
 
   async function verifyAuth() {
     setError('')
-    await window.monk.authVerify(email.trim(), code.trim())
-    await refreshSettings()
-    await loadAccount()
+    setAuthNotice('')
+    try {
+      await window.monk.authVerify(email.trim(), code.trim())
+      setCode('')
+      setAuthNotice('登录成功。')
+      await refreshSettings()
+      await loadAccount()
+    } catch (error) {
+      setError(uiError(error))
+    }
   }
 
   async function loadAccount() {
@@ -371,6 +385,7 @@ export default function App() {
                 <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="6 位验证码" />
                 <button onClick={verifyAuth} disabled={!authSent || code.length !== 6}>登录</button>
               </div>
+              {authNotice && <div className="ok-text">{authNotice}</div>}
               {settings?.loggedIn && <div className="ok-text">已登录 {settings.email}</div>}
             </section>
 
