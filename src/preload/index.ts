@@ -15,7 +15,9 @@ contextBridge.exposeInMainWorld('monk', {
   chooseWorkspace: () => ipcRenderer.invoke('workspace:choose'),
   workspaceTree: () => ipcRenderer.invoke('workspace:tree'),
   readWorkspaceFile: (path: string) => ipcRenderer.invoke('workspace:readFile', path),
+  writeWorkspaceFile: (path: string, text: string, overwrite?: boolean) => ipcRenderer.invoke('workspace:writeFile', { path, text, overwrite }),
   chat: (payload: unknown) => ipcRenderer.invoke('monk:chat', payload),
+  stopChat: (requestId: string) => ipcRenderer.invoke('monk:stop', requestId),
   onChatEvent: (listener: (payload: any) => void) => {
     const wrapped = (_event: unknown, payload: any) => listener(payload)
     ipcRenderer.on('monk:chat:event', wrapped)

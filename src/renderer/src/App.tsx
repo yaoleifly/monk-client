@@ -3,12 +3,13 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
 type Role = 'user' | 'assistant'
-type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean }
+type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
 type Chat = { id: string; title: string; model: string; messages: Message[]; updatedAt: number }
 type Settings = { hasApiKey: boolean; apiKeyMasked: string; email: string; workspacePath: string; loggedIn: boolean }
 type Skill = { slug: string; title: string; summary: string; category: string; installs: number; priceCny: number; files: number }
 type ActiveSkill = { slug: string; title: string; text: string }
 type Attachment = { path: string; text: string }
+type Artifact = { id: string; filename: string; language: string; content: string; messageId: string }
 
 const MODELS = [
   { id: 'monk-coding', name: 'Monk Coding', hint: '写代码 / 工作区' },
@@ -41,6 +42,27 @@ function Markdown({ text }: { text: string }) {
   return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+function extractArtifacts(messages: Message[]): Artifact[] {
+  const out: Artifact[] = []
+  const ext: Record<string, string> = { javascript: 'js', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', shell: 'sh', bash: 'sh', html: 'html', css: 'css', json: 'json', markdown: 'md', md: 'md', yaml: 'yaml', yml: 'yml' }
+  for (const m of messages) {
+    if (m.role !== 'assistant' || !m.content) continue
+    const re = /```([^\n`]*)\n([\s\S]*?)```/g
+    let match: RegExpExecArray | null
+    while ((match = re.exec(m.content))) {
+      const info = (match[1] || '').trim()
+      const content = match[2] || ''
+      if (!content.trim()) continue
+      const fileHint = info.match(/(?:file|filename|path)=([^\s]+)/i)?.[1] || info.match(/([\w.-]+\/[\w./-]+\.[A-Za-z0-9]+)/)?.[1] || ''
+      const lang = (info.split(/\s+/)[0] || 'text').toLowerCase()
+      const suffix = ext[lang] || (lang === 'text' ? 'txt' : lang.replace(/[^a-z0-9]/g, '') || 'txt')
+      const filename = fileHint ? fileHint.split('/').filter(Boolean).join('/') : `artifact-${out.length + 1}.${suffix}`
+      out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
+    }
+  }
+  return out
+}
+
 function emptyChat(): Chat {
   return { id: uid(), title: '新会话', model: 'monk-coding', messages: [], updatedAt: Date.now() }
 }
@@ -58,7 +80,7 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState(() => chats[0]?.id || '')
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [panel, setPanel] = useState<'account' | 'skills' | 'workspace'>('skills')
+  const [panel, setPanel] = useState<'account' | 'skills' | 'workspace' | 'artifacts'>('skills')
   const [error, setError] = useState('')
 
   const [apiKeyDraft, setApiKeyDraft] = useState('')
@@ -79,6 +101,7 @@ export default function App() {
   const [attachments, setAttachments] = useState<Attachment[]>([])
 
   const requestChat = useRef<Record<string, string>>({})
+  const activeRequest = useRef('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
 
@@ -115,7 +138,15 @@ export default function App() {
         setError(payload.error)
         setStreaming(false)
       }
-      if (payload.type === 'done') setStreaming(false)
+      if (payload.type === 'usage') {
+        setChats((prev) => prev.map((chat) => chat.id === chatId
+          ? { ...chat, messages: chat.messages.map((m, i) => i === chat.messages.length - 1 && m.role === 'assistant' ? { ...m, usage: payload.usage } : m), updatedAt: Date.now() }
+          : chat))
+      }
+      if (payload.type === 'done') {
+        setStreaming(false)
+        activeRequest.current = ''
+      }
     })
     return off
   }, [])
@@ -267,11 +298,36 @@ export default function App() {
 
     const requestId = uid()
     requestChat.current[requestId] = chat.id
+    activeRequest.current = requestId
     const apiMessages = [
       { role: 'system', content: systemPrompt() },
       ...nextMessages.filter((m) => !m.error).slice(0, -1).map((m) => ({ role: m.role, content: m.content }))
     ]
     await window.monk.chat({ requestId, model: chat.model, messages: apiMessages })
+  }
+
+  function stop() {
+    if (activeRequest.current) window.monk.stopChat(activeRequest.current).catch(() => {})
+  }
+
+  async function regenerate() {
+    if (!activeChat || streaming) return
+    const lastUser = [...activeChat.messages].map((m, i) => ({ m, i })).reverse().find((x) => x.m.role === 'user')?.i
+    if (lastUser == null) return
+    setError('')
+    const base = activeChat.messages.slice(0, lastUser + 1)
+    const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
+    const nextMessages = [...base, assistantMsg]
+    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, messages: nextMessages, updatedAt: Date.now() } : c))
+    setStreaming(true)
+    const requestId = uid()
+    requestChat.current[requestId] = activeChat.id
+    activeRequest.current = requestId
+    const apiMessages = [
+      { role: 'system', content: systemPrompt() },
+      ...base.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }))
+    ]
+    await window.monk.chat({ requestId, model: activeChat.model, messages: apiMessages })
   }
 
   function newChat() {
@@ -286,6 +342,32 @@ export default function App() {
   })
 
   const fileRows = tree.filter((x) => x.kind === 'file').slice(0, 240)
+  const artifacts = extractArtifacts(activeChat?.messages || [])
+
+  async function copyArtifact(a: Artifact) {
+    await navigator.clipboard.writeText(a.content)
+  }
+
+  function downloadArtifact(a: Artifact) {
+    const blob = new Blob([a.content], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = a.filename.split('/').pop() || 'artifact.txt'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function saveArtifact(a: Artifact) {
+    try {
+      await window.monk.writeWorkspaceFile(a.filename, a.content, false)
+      setError('')
+      const ws = await window.monk.workspaceTree().catch(() => null)
+      if (ws) setTree(ws.tree || [])
+    } catch (error) {
+      setError(uiError(error))
+    }
+  }
 
   return (
     <div className="app">
@@ -318,9 +400,12 @@ export default function App() {
             <div className="chat-title">{activeChat?.title || '新会话'}</div>
             <div className="chat-sub">{activeSkills.length} 个 Skill · {attachments.length} 个文件上下文</div>
           </div>
-          <select value={activeChat?.model || 'monk-coding'} onChange={(e) => activeChat && setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, model: e.target.value } : c))}>
-            {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.hint}</option>)}
-          </select>
+          <div className="top-actions">
+            <button onClick={regenerate} disabled={streaming || !activeChat?.messages.some((m) => m.role === 'user')}>重新生成</button>
+            <select value={activeChat?.model || 'monk-coding'} onChange={(e) => activeChat && setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, model: e.target.value } : c))}>
+              {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.hint}</option>)}
+            </select>
+          </div>
         </header>
 
         {error && <div className="error">{error}</div>}
@@ -339,6 +424,7 @@ export default function App() {
               <div className="message-role">{m.role === 'user' ? '你' : 'Monk'}</div>
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
               {m.content ? <Markdown text={m.content} /> : m.role === 'assistant' && streaming ? <div className="typing">正在生成…</div> : null}
+              {m.usage && <div className="usage-line">tokens {m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)} · in {m.usage.prompt_tokens || 0} / out {m.usage.completion_tokens || 0}</div>}
             </div>
           ))}
         </div>
@@ -352,7 +438,7 @@ export default function App() {
             }}
             placeholder="输入任务，Cmd/Ctrl + Enter 发送。可以先在右侧启用 Skill 或附加工作区文件。"
           />
-          <button className="primary send" onClick={send} disabled={streaming}>{streaming ? '生成中' : '发送'}</button>
+          <button className="primary send" onClick={streaming ? stop : send}>{streaming ? '停止' : '发送'}</button>
         </div>
       </main>
 
@@ -360,6 +446,7 @@ export default function App() {
         <div className="tabs">
           <button className={panel === 'skills' ? 'active' : ''} onClick={() => setPanel('skills')}>Skill</button>
           <button className={panel === 'workspace' ? 'active' : ''} onClick={() => setPanel('workspace')}>工作区</button>
+          <button className={panel === 'artifacts' ? 'active' : ''} onClick={() => setPanel('artifacts')}>Artifacts</button>
           <button className={panel === 'account' ? 'active' : ''} onClick={() => setPanel('account')}>账号</button>
         </div>
 
@@ -433,6 +520,27 @@ export default function App() {
               )
             })}
             {!filteredSkills.length && <p className="muted">没有匹配的 Skill。</p>}
+          </div>
+        )}
+
+        {panel === 'artifacts' && (
+          <div className="panel-body">
+            <section className="card">
+              <h3>Artifacts</h3>
+              <p className="muted">从当前会话的代码块提取。可复制、下载，或保存到当前工作区。</p>
+            </section>
+            {artifacts.map((a) => (
+              <section className="artifact" key={a.id}>
+                <div className="artifact-head"><b>{a.filename}</b><small>{a.language} · {a.content.length} chars</small></div>
+                <pre>{a.content.slice(0, 1200)}{a.content.length > 1200 ? '\n…' : ''}</pre>
+                <div className="row">
+                  <button onClick={() => copyArtifact(a)}>复制</button>
+                  <button onClick={() => downloadArtifact(a)}>下载</button>
+                  <button onClick={() => saveArtifact(a)} disabled={!workspacePath}>存到工作区</button>
+                </div>
+              </section>
+            ))}
+            {!artifacts.length && <p className="muted">当前会话还没有代码块 artifact。</p>}
           </div>
         )}
 

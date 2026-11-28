@@ -14,6 +14,7 @@ type Settings = {
 type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 
 let mainWindow: BrowserWindow | null = null
+const activeChats = new Map<string, AbortController>()
 
 function settingsFile() {
   return path.join(app.getPath('userData'), 'monk-client-settings.json')
@@ -257,15 +258,33 @@ function setupIpc() {
     const text = await fs.readFile(abs, 'utf8')
     return { path: rel, text, size: st.size }
   })
+  ipcMain.handle('workspace:writeFile', async (_e, payload: { path: string; text: string; overwrite?: boolean }) => {
+    const { workspacePath } = await readSettings()
+    if (!workspacePath) throw new Error('先选择工作区')
+    const rel = String(payload.path || '').replace(/^\/+/, '')
+    if (!rel || rel.includes('..')) throw new Error('文件名不安全')
+    const abs = assertInside(workspacePath, rel)
+    await fs.mkdir(path.dirname(abs), { recursive: true })
+    await fs.writeFile(abs, String(payload.text || ''), { encoding: 'utf8', flag: payload.overwrite ? 'w' : 'wx' })
+    return { path: rel, size: Buffer.byteLength(String(payload.text || '')) }
+  })
+
+  ipcMain.handle('monk:stop', async (_e, requestId: string) => {
+    activeChats.get(String(requestId))?.abort()
+    return { ok: true }
+  })
 
   ipcMain.handle('monk:chat', async (event, payload: { requestId: string; model: string; messages: ChatMessage[]; temperature?: number }) => {
     const { apiKey } = await readSettings()
     if (!apiKey) throw new Error('先填写 Monk API Key')
     const send = (data: unknown) => event.sender.send('monk:chat:event', data)
+    const abort = new AbortController()
+    activeChats.set(payload.requestId, abort)
     try {
       const res = await monkFetch(`${MONK_ORIGIN}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: abort.signal,
         body: JSON.stringify({
           model: payload.model,
           messages: payload.messages,
@@ -310,8 +329,11 @@ function setupIpc() {
       send({ requestId: payload.requestId, type: 'done' })
       return { ok: true }
     } catch (error) {
-      send({ requestId: payload.requestId, type: 'error', error: error instanceof Error ? error.message : String(error) })
+      const message = abort.signal.aborted ? '已停止生成' : error instanceof Error ? error.message : String(error)
+      send({ requestId: payload.requestId, type: abort.signal.aborted ? 'done' : 'error', error: message })
       return { ok: false }
+    } finally {
+      activeChats.delete(payload.requestId)
     }
   })
 }
