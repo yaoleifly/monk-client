@@ -21,6 +21,18 @@ const MODELS = [
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
+function uiError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error)
+  const cleaned = raw.replace(/^Error invoking remote method '[^']+': Error:\s*/, '')
+  if (!cleaned.trim().startsWith('{')) return cleaned
+  try {
+    const data = JSON.parse(cleaned)
+    return typeof data.error === 'string' ? data.error : data.error?.message || data.message || cleaned
+  } catch {
+    return cleaned
+  }
+}
+
 function Markdown({ text }: { text: string }) {
   const html = useMemo(() => {
     const raw = marked.parse(text || '', { async: false }) as string
@@ -126,11 +138,21 @@ export default function App() {
 
   async function saveApiKey() {
     if (!apiKeyDraft.trim()) return
-    const s = await window.monk.setApiKey(apiKeyDraft.trim())
+    try {
+      const s = await window.monk.setApiKey(apiKeyDraft.trim())
+      setSettings(s)
+      setApiKeyDraft('')
+      setError('')
+      loadOpus().catch(() => {})
+    } catch (error) {
+      setError(uiError(error))
+    }
+  }
+
+  async function clearApiKey() {
+    const s = await window.monk.clearApiKey()
     setSettings(s)
-    setApiKeyDraft('')
-    setError('')
-    loadOpus().catch(() => {})
+    setOpus(null)
   }
 
   async function startAuth() {
@@ -154,7 +176,11 @@ export default function App() {
   }
 
   async function loadOpus() {
-    setOpus(await window.monk.opusKeyInfo())
+    try {
+      setOpus(await window.monk.opusKeyInfo())
+    } catch (error) {
+      setOpus({ error: uiError(error) })
+    }
   }
 
   async function loadCatalog() {
@@ -167,8 +193,13 @@ export default function App() {
       setActiveSkills((prev) => prev.filter((s) => s.slug !== skill.slug))
       return
     }
-    const file = await window.monk.skillFile(skill.slug, 'SKILL.md')
-    setActiveSkills((prev) => [...prev, { slug: skill.slug, title: skill.title, text: file.text || '' }])
+    try {
+      const file = await window.monk.skillFile(skill.slug, 'SKILL.md')
+      setActiveSkills((prev) => [...prev, { slug: skill.slug, title: skill.title, text: file.text || '' }])
+      setError('')
+    } catch (error) {
+      setError(uiError(error))
+    }
   }
 
   async function chooseWorkspace() {
@@ -325,8 +356,10 @@ export default function App() {
               <p className="muted">用于调用 Monk 模型，只保存在本机。</p>
               <div className="row">
                 <input value={apiKeyDraft} onChange={(e) => setApiKeyDraft(e.target.value)} placeholder={settings?.hasApiKey ? settings.apiKeyMasked : 'sk-monk-*'} type="password" />
-                <button onClick={saveApiKey}>保存</button>
+                <button onClick={saveApiKey}>校验并保存</button>
+                {settings?.hasApiKey && <button onClick={clearApiKey}>清除</button>}
               </div>
+              <p className="muted fine-print">保存前会调用 Monk 校验；Key 在本机优先用系统钥匙串加密，配置文件权限为 0600。</p>
             </section>
 
             <section className="card">
@@ -359,7 +392,7 @@ export default function App() {
 
             <section className="card">
               <h3>Opus 钱包</h3>
-              {opus ? <div className="stat"><span>{opus.hasWallet ? '余额' : '未开通'}</span><b>¥{Number(opus.balance || 0).toFixed(2)}</b><small>今日扣 ¥{Number(opus.todayCharged || 0).toFixed(2)}</small></div> : <p className="muted">配置 Key 后显示。</p>}
+              {opus?.error ? <p className="error-text">{opus.error}</p> : opus ? <div className="stat"><span>{opus.hasWallet ? '余额' : '未开通'}</span><b>¥{Number(opus.balance || 0).toFixed(2)}</b><small>今日扣 ¥{Number(opus.todayCharged || 0).toFixed(2)}</small></div> : <p className="muted">配置 Key 后显示。</p>}
               <button onClick={loadOpus} disabled={!settings?.hasApiKey}>刷新钱包</button>
             </section>
           </div>

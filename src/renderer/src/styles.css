@@ -235,6 +235,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 .row input { min-width: 0; }
 .row button { flex: 0 0 auto; }
 .ok-text { color: var(--ok); font-size: 13px; margin-top: 8px; }
+.error-text { color: var(--danger); font-size: 13px; line-height: 1.5; }
+.fine-print { font-size: 12px; margin-top: 8px; }
 .stat {
   display: grid;
   grid-template-columns: 1fr auto;

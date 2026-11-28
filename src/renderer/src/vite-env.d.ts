@@ -3,6 +3,7 @@
 type MonkBridge = {
   getSettings: () => Promise<any>
   setApiKey: (apiKey: string) => Promise<any>
+  clearApiKey: () => Promise<any>
   clearSettings: () => Promise<any>
   authStart: (email: string) => Promise<any>
   authVerify: (email: string, code: string) => Promise<any>

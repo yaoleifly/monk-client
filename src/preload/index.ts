@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 contextBridge.exposeInMainWorld('monk', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setApiKey: (apiKey: string) => ipcRenderer.invoke('settings:setApiKey', apiKey),
+  clearApiKey: () => ipcRenderer.invoke('settings:clearApiKey'),
   clearSettings: () => ipcRenderer.invoke('settings:clear'),
   authStart: (email: string) => ipcRenderer.invoke('auth:start', email),
   authVerify: (email: string, code: string) => ipcRenderer.invoke('auth:verify', { email, code }),

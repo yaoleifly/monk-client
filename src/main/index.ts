@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -19,9 +19,30 @@ function settingsFile() {
   return path.join(app.getPath('userData'), 'monk-client-settings.json')
 }
 
+function encodeSecret(value?: string) {
+  if (!value) return value
+  try {
+    if (safeStorage.isEncryptionAvailable()) return `enc:v1:${safeStorage.encryptString(value).toString('base64')}`
+  } catch {}
+  return value
+}
+
+function decodeSecret(value?: string) {
+  if (!value?.startsWith('enc:v1:')) return value
+  try {
+    return safeStorage.decryptString(Buffer.from(value.slice(7), 'base64'))
+  } catch {
+    return ''
+  }
+}
+
 async function readSettings(): Promise<Settings> {
   try {
-    return JSON.parse(await fs.readFile(settingsFile(), 'utf8'))
+    const raw = JSON.parse(await fs.readFile(settingsFile(), 'utf8')) as Settings
+    const decoded = { ...raw, apiKey: decodeSecret(raw.apiKey), sessionCookie: decodeSecret(raw.sessionCookie) }
+    const shouldMigrate = safeStorage.isEncryptionAvailable() && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
+    if (shouldMigrate) await writeSettings(decoded)
+    return decoded
   } catch {
     return {}
   }
@@ -29,7 +50,9 @@ async function readSettings(): Promise<Settings> {
 
 async function writeSettings(next: Settings) {
   await fs.mkdir(path.dirname(settingsFile()), { recursive: true })
-  await fs.writeFile(settingsFile(), JSON.stringify(next, null, 2), 'utf8')
+  const stored = { ...next, apiKey: encodeSecret(next.apiKey), sessionCookie: encodeSecret(next.sessionCookie) }
+  await fs.writeFile(settingsFile(), JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 })
+  await fs.chmod(settingsFile(), 0o600).catch(() => {})
 }
 
 function publicSettings(s: Settings) {
@@ -60,10 +83,35 @@ async function monkFetch(url: string, init: RequestInit = {}, useAccountCookie =
   return fetch(url, { ...init, headers })
 }
 
+function friendlyErrorMessage(data: any, fallback: string) {
+  const raw = typeof data?.error === 'string' ? data.error : data?.error?.message || data?.message || fallback
+  const message = String(raw || fallback)
+  if (message === 'invalid_key' || /invalid or inactive api key/i.test(message)) return 'API Key 无效或已停用'
+  return message
+}
+
+async function responseError(res: Response) {
+  const text = await res.text().catch(() => '')
+  try {
+    return friendlyErrorMessage(JSON.parse(text), `HTTP ${res.status}`)
+  } catch {
+    return text && !text.trim().startsWith('{') ? text.slice(0, 300) : `HTTP ${res.status}`
+  }
+}
+
 async function jsonOrError(res: Response) {
   const data = await res.json().catch(() => ({}))
-  if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`)
+  if (!res.ok || data.success === false) throw new Error(friendlyErrorMessage(data, `HTTP ${res.status}`))
   return data
+}
+
+async function validateApiKey(apiKey: string) {
+  const res = await monkFetch(`${MONK_ORIGIN}/monk-api/opus/key-info`, {
+    headers: { authorization: `Bearer ${apiKey}` }
+  })
+  if (!res.ok) throw new Error(await responseError(res))
+  const data = await res.json().catch(() => ({}))
+  if (!data.success) throw new Error(friendlyErrorMessage(data, 'API Key 校验失败'))
 }
 
 async function meApi<T = any>(pathName: string, init: RequestInit = {}): Promise<T> {
@@ -132,7 +180,14 @@ function assertInside(root: string, rel: string) {
 
 function setupIpc() {
   ipcMain.handle('settings:get', async () => publicSettings(await readSettings()))
-  ipcMain.handle('settings:setApiKey', async (_e, apiKey: string) => updateSettings({ apiKey: String(apiKey || '').trim() }))
+  ipcMain.handle('settings:setApiKey', async (_e, rawKey: string) => {
+    const apiKey = String(rawKey || '').trim()
+    if (!apiKey) return updateSettings({ apiKey: '' })
+    if (!apiKey.startsWith('sk-monk-')) throw new Error('Key 应该以 sk-monk- 开头')
+    await validateApiKey(apiKey)
+    return updateSettings({ apiKey })
+  })
+  ipcMain.handle('settings:clearApiKey', async () => updateSettings({ apiKey: '' }))
   ipcMain.handle('settings:clear', async () => updateSettings({ apiKey: '', sessionCookie: '', email: '' }))
 
   ipcMain.handle('auth:start', async (_e, email: string) => {
@@ -216,8 +271,7 @@ function setupIpc() {
         })
       })
       if (!res.ok || !res.body) {
-        const text = await res.text().catch(() => '')
-        throw new Error(text || `HTTP ${res.status}`)
+        throw new Error(await responseError(res))
       }
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
