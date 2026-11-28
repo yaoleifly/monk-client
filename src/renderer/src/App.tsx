@@ -100,6 +100,8 @@ export default function App() {
   const [tree, setTree] = useState<{ path: string; kind: 'file' | 'dir'; size: number }[]>([])
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [chatQuery, setChatQuery] = useState('')
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
 
   const requestChat = useRef<Record<string, string>>({})
   const activeRequest = useRef('')
@@ -340,9 +342,15 @@ export default function App() {
 
   function renameChat() {
     if (!activeChat) return
-    const title = window.prompt('会话名称', activeChat.title || '新会话')?.trim()
-    if (!title) return
-    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, title, updatedAt: Date.now() } : c))
+    setTitleDraft(activeChat.title || '新会话')
+    setEditingTitle(true)
+  }
+
+  function saveChatTitle() {
+    if (!activeChat) return
+    const title = titleDraft.trim()
+    if (title) setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, title, updatedAt: Date.now() } : c))
+    setEditingTitle(false)
   }
 
   function deleteChat() {
@@ -430,7 +438,21 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div>
-            <div className="chat-title">{activeChat?.title || '新会话'}</div>
+            {editingTitle ? (
+              <div className="title-editor">
+                <input
+                  autoFocus
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') saveChatTitle()
+                    if (e.key === 'Escape') setEditingTitle(false)
+                  }}
+                />
+                <button onClick={saveChatTitle}>保存</button>
+                <button onClick={() => setEditingTitle(false)}>取消</button>
+              </div>
+            ) : <div className="chat-title">{activeChat?.title || '新会话'}</div>}
             <div className="chat-sub">{activeSkills.length} 个 Skill · {attachments.length} 个文件上下文</div>
           </div>
           <div className="top-actions">
