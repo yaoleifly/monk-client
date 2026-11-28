@@ -1,0 +1,23 @@
+/// <reference types="vite/client" />
+
+type MonkBridge = {
+  getSettings: () => Promise<any>
+  setApiKey: (apiKey: string) => Promise<any>
+  clearSettings: () => Promise<any>
+  authStart: (email: string) => Promise<any>
+  authVerify: (email: string, code: string) => Promise<any>
+  accountMe: () => Promise<any>
+  accountUsage: (tradeNo?: string) => Promise<any>
+  opusKeyInfo: () => Promise<any>
+  skillCatalog: () => Promise<any>
+  skillFile: (slug: string, path?: string) => Promise<any>
+  chooseWorkspace: () => Promise<any>
+  workspaceTree: () => Promise<any>
+  readWorkspaceFile: (path: string) => Promise<any>
+  chat: (payload: any) => Promise<any>
+  onChatEvent: (listener: (payload: any) => void) => () => void
+}
+
+interface Window {
+  monk: MonkBridge
+}

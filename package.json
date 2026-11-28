@@ -1,0 +1,33 @@
+{
+  "name": "monk-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monk desktop AI client: chat, skills, usage and local workspace context",
+  "main": "./out/main/index.js",
+  "author": "yaoleifly",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "start": "electron-vite preview"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "latest",
+    "dompurify": "latest",
+    "marked": "latest",
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@types/dompurify": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "electron": "latest",
+    "electron-vite": "latest",
+    "typescript": "latest",
+    "vite": "latest"
+  }
+}
