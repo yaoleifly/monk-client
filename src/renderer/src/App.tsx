@@ -19,6 +19,24 @@ const MODELS = [
   { id: 'monk-opus', name: 'Monk Opus', hint: '旗舰按量' }
 ]
 
+const STARTER_TASKS = [
+  {
+    title: '读懂项目文件',
+    prompt: '请用通俗中文解释我附加的项目文件，说明各文件的作用、关键流程和 3 个值得检查的问题。如果还缺文件，请告诉我需要附加哪些文件。',
+    panel: 'workspace'
+  },
+  {
+    title: '制作一个网页',
+    prompt: '请为我的个人作品集制作一个简洁的中文网页，包含自我介绍、项目和联系方式。把完整 HTML 和 CSS 放在一个 html 代码块中，方便我在 Artifacts 中下载。',
+    panel: 'artifacts'
+  },
+  {
+    title: '拆解一个任务',
+    prompt: '请帮我把下面的目标拆成可以执行的小步骤，列出每一步的交付物和验收方法。先问我最重要的 3 个澄清问题。\n\n我的目标是：',
+    panel: 'skills'
+  }
+] as const
+
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
@@ -105,6 +123,7 @@ export default function App() {
 
   const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
   const streamingHere = streaming && activeRequest.current?.chatId === activeChat?.id
 
@@ -473,10 +492,21 @@ export default function App() {
         <div className="messages" ref={scrollRef}>
           {!activeChat?.messages.length && (
             <div className="hero">
-              <div className="hero-kicker">Monk Desktop MVP</div>
-              <h1>把 Monk API、Skill 和本地工作区放进一个桌面客户端。</h1>
-              <p>先配置 API Key，然后可以直接聊天、启用 Skill、选择项目文件作为上下文。</p>
+              <h1>从一个问题或项目开始</h1>
+              <p>{settings?.hasApiKey
+                ? 'API Key 已就绪。在下方输入任务，或选择一个示例开始。'
+                : '先在「账号」中校验并保存 Monk API Key，再发送你的第一个任务。'}</p>
               {!settings?.hasApiKey && <button className="primary" onClick={() => setPanel('account')}>配置 API Key</button>}
+              <div className="starter-tasks">
+                {STARTER_TASKS.map((task) => (
+                  <button key={task.title} onClick={() => {
+                    setInput(task.prompt)
+                    setPanel(task.panel)
+                    composerRef.current?.focus()
+                  }}>{task.title}</button>
+                ))}
+              </div>
+              <p className="fine-print">选择示例会填入草稿，可编辑后发送。项目文件可在「工作区」中选择并附加。</p>
             </div>
           )}
           {activeChat?.messages.map((m) => (
@@ -497,6 +527,7 @@ export default function App() {
 
         <div className="composer">
           <textarea
+            ref={composerRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -531,6 +562,7 @@ export default function App() {
 
             <section className="card">
               <h3>邮箱登录</h3>
+              <p className="muted">邮箱登录后可查看订阅和用量。聊天使用上方保存的 API Key。</p>
               <p className="muted">登录后可查看订阅、用量与钱包。</p>
               <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="下单邮箱" />
               <div className="row">

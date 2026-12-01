@@ -172,9 +172,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
   border-radius: 24px;
   background: linear-gradient(180deg, var(--panel), transparent);
 }
-.hero-kicker { color: var(--brand); font-weight: 750; font-size: 13px; }
 .hero h1 { font-size: 32px; line-height: 1.2; margin: 12px 0; }
 .hero p { color: var(--muted); line-height: 1.7; }
+.starter-tasks { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 12px; }
 .message {
   max-width: 860px;
   margin: 0 auto 18px;
