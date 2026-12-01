@@ -103,10 +103,10 @@ export default function App() {
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
 
-  const requestChat = useRef<Record<string, string>>({})
-  const activeRequest = useRef('')
+  const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
+  const streamingHere = streaming && activeRequest.current?.chatId === activeChat?.id
 
   useEffect(() => {
     localStorage.setItem('monk-client-chats', JSON.stringify(chats))
@@ -121,39 +121,36 @@ export default function App() {
   }, [activeChat?.messages.length, streaming])
 
   useEffect(() => {
-    const off = window.monk.onChatEvent((payload) => {
-      const chatId = requestChat.current[payload.requestId]
-      if (!chatId) return
-      if (payload.type === 'content') {
-        setChats((prev) => prev.map((chat) => chat.id === chatId
-          ? { ...chat, messages: chat.messages.map((m, i) => i === chat.messages.length - 1 && m.role === 'assistant' ? { ...m, content: m.content + payload.content } : m), updatedAt: Date.now() }
-          : chat))
-      }
-      if (payload.type === 'reasoning') {
-        setChats((prev) => prev.map((chat) => chat.id === chatId
-          ? { ...chat, messages: chat.messages.map((m, i) => i === chat.messages.length - 1 && m.role === 'assistant' ? { ...m, reasoning: (m.reasoning || '') + payload.content } : m), updatedAt: Date.now() }
-          : chat))
-      }
-      if (payload.type === 'error') {
-        setChats((prev) => prev.map((chat) => chat.id === chatId
-          ? { ...chat, messages: chat.messages.map((m, i) => i === chat.messages.length - 1 && m.role === 'assistant' ? { ...m, content: m.content || payload.error, error: true } : m), updatedAt: Date.now() }
-          : chat))
-        setError(payload.error)
-        setStreaming(false)
-        activeRequest.current = ''
-      }
-      if (payload.type === 'usage') {
-        setChats((prev) => prev.map((chat) => chat.id === chatId
-          ? { ...chat, messages: chat.messages.map((m, i) => i === chat.messages.length - 1 && m.role === 'assistant' ? { ...m, usage: payload.usage } : m), updatedAt: Date.now() }
-          : chat))
-      }
-      if (payload.type === 'done') {
-        setStreaming(false)
-        activeRequest.current = ''
-      }
-    })
-    return off
+    return window.monk.onChatEvent(handleChatEvent)
   }, [])
+
+  function handleChatEvent(payload: any) {
+    const request = activeRequest.current
+    if (!request || request.requestId !== payload.requestId) return
+    if (payload.type !== 'done') {
+      setChats((prev) => prev.map((chat) => chat.id === request.chatId
+        ? {
+            ...chat,
+            messages: chat.messages.map((message) => {
+              if (message.id !== request.messageId) return message
+              switch (payload.type) {
+                case 'content': return { ...message, content: message.content + payload.content }
+                case 'reasoning': return { ...message, reasoning: (message.reasoning || '') + payload.content }
+                case 'usage': return { ...message, usage: payload.usage }
+                case 'error': return { ...message, content: message.content || payload.error, error: true }
+                default: return message
+              }
+            }),
+            updatedAt: Date.now()
+          }
+        : chat))
+    }
+    if (payload.type === 'error') setError(payload.error)
+    if (payload.type === 'done' || payload.type === 'error') {
+      activeRequest.current = null
+      setStreaming(false)
+    }
+  }
 
   useEffect(() => {
     refreshSettings()
@@ -284,54 +281,54 @@ export default function App() {
 
   async function send() {
     const text = input.trim()
-    if (!text || streaming) return
+    if (!text || activeRequest.current || !requireApiKey()) return
+    const chat = activeChat || emptyChat()
+    const userMsg: Message = { id: uid(), role: 'user', content: text, at: Date.now() }
+    setInput('')
+    await generate({ ...chat, title: chat.messages.length ? chat.title : text.slice(0, 24) }, [...chat.messages, userMsg])
+  }
+
+  function requireApiKey() {
     if (!settings?.hasApiKey) {
       setError('先在右侧「账号」里填入 sk-monk-* API Key')
       setPanel('account')
-      return
+      return false
     }
-    setError('')
-    const chat = activeChat || emptyChat()
-    const userMsg: Message = { id: uid(), role: 'user', content: text, at: Date.now() }
-    const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
-    const nextMessages = [...chat.messages, userMsg, assistantMsg]
-    const nextChat = { ...chat, title: chat.messages.length ? chat.title : text.slice(0, 24), messages: nextMessages, updatedAt: Date.now() }
-    setChats((prev) => prev.map((c) => c.id === chat.id ? nextChat : c))
-    setInput('')
-    setStreaming(true)
+    return true
+  }
 
+  async function generate(chat: Chat, base: Message[]) {
+    setError('')
+    const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
+    const nextChat = { ...chat, messages: [...base, assistantMsg], updatedAt: Date.now() }
     const requestId = uid()
-    requestChat.current[requestId] = chat.id
-    activeRequest.current = requestId
-    const apiMessages = [
-      { role: 'system', content: systemPrompt() },
-      ...nextMessages.filter((m) => !m.error).slice(0, -1).map((m) => ({ role: m.role, content: m.content }))
-    ]
-    await window.monk.chat({ requestId, model: chat.model, messages: apiMessages })
+    activeRequest.current = { requestId, chatId: chat.id, messageId: assistantMsg.id }
+    setChats((prev) => prev.map((c) => c.id === chat.id ? nextChat : c))
+    setStreaming(true)
+    try {
+      const apiMessages = [
+        { role: 'system', content: systemPrompt() },
+        ...base.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }))
+      ]
+      await window.monk.chat({ requestId, model: chat.model, messages: apiMessages })
+    } catch (error) {
+      handleChatEvent({ requestId, type: 'error', error: uiError(error) })
+    } finally {
+      handleChatEvent({ requestId, type: 'done' })
+    }
   }
 
   function stop() {
-    if (activeRequest.current) window.monk.stopChat(activeRequest.current).catch(() => {})
+    const request = activeRequest.current
+    if (request) window.monk.stopChat(request.requestId).catch((error) => setError(uiError(error)))
   }
 
   async function regenerate() {
-    if (!activeChat || streaming) return
+    if (!activeChat || activeRequest.current || !requireApiKey()) return
     const lastUser = [...activeChat.messages].map((m, i) => ({ m, i })).reverse().find((x) => x.m.role === 'user')?.i
     if (lastUser == null) return
-    setError('')
     const base = activeChat.messages.slice(0, lastUser + 1)
-    const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
-    const nextMessages = [...base, assistantMsg]
-    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, messages: nextMessages, updatedAt: Date.now() } : c))
-    setStreaming(true)
-    const requestId = uid()
-    requestChat.current[requestId] = activeChat.id
-    activeRequest.current = requestId
-    const apiMessages = [
-      { role: 'system', content: systemPrompt() },
-      ...base.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }))
-    ]
-    await window.monk.chat({ requestId, model: activeChat.model, messages: apiMessages })
+    await generate(activeChat, base)
   }
 
   function newChat() {
@@ -354,7 +351,7 @@ export default function App() {
   }
 
   function deleteChat() {
-    if (!activeChat) return
+    if (!activeChat || streamingHere) return
     if (!window.confirm(`删除会话「${activeChat.title || '新会话'}」？本地消息记录会一起删除。`)) return
     const remaining = chats.filter((c) => c.id !== activeChat.id)
     const next = remaining.length ? remaining : [emptyChat()]
@@ -367,7 +364,7 @@ export default function App() {
   }
 
   function deleteMessage(id: string) {
-    if (!activeChat) return
+    if (!activeChat || streamingHere) return
     setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, messages: c.messages.filter((m) => m.id !== id), updatedAt: Date.now() } : c))
   }
 
@@ -457,7 +454,7 @@ export default function App() {
           </div>
           <div className="top-actions">
             <button onClick={renameChat}>重命名</button>
-            <button onClick={deleteChat}>删除会话</button>
+            <button onClick={deleteChat} disabled={streamingHere}>删除会话</button>
             <button onClick={regenerate} disabled={streaming || !activeChat?.messages.some((m) => m.role === 'user')}>重新生成</button>
             <select value={activeChat?.model || 'monk-coding'} onChange={(e) => activeChat && setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, model: e.target.value } : c))}>
               {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.hint}</option>)}
@@ -466,6 +463,12 @@ export default function App() {
         </header>
 
         {error && <div className="error">{error}</div>}
+        {streaming && !streamingHere && (
+          <div className="generation-notice" role="status">
+            另一个会话正在生成，完成后可继续发送。
+            <button onClick={() => activeRequest.current && setActiveChatId(activeRequest.current.chatId)}>查看会话</button>
+          </div>
+        )}
 
         <div className="messages" ref={scrollRef}>
           {!activeChat?.messages.length && (
@@ -480,12 +483,12 @@ export default function App() {
             <div key={m.id} className={`message ${m.role} ${m.error ? 'failed' : ''}`}>
               <div className="message-role">{m.role === 'user' ? '你' : 'Monk'}</div>
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
-              {m.content ? <Markdown text={m.content} /> : m.role === 'assistant' && streaming ? <div className="typing">正在生成…</div> : null}
+              {m.content ? <Markdown text={m.content} /> : m.id === activeRequest.current?.messageId ? <div className="typing">正在生成…</div> : null}
               {m.usage && <div className="usage-line">tokens {m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)} · in {m.usage.prompt_tokens || 0} / out {m.usage.completion_tokens || 0}</div>}
               {m.content && (
                 <div className="message-actions">
                   <button onClick={() => copyMessage(m)}>复制</button>
-                  <button onClick={() => deleteMessage(m.id)}>删除</button>
+                  <button onClick={() => deleteMessage(m.id)} disabled={streamingHere}>删除</button>
                 </div>
               )}
             </div>
@@ -501,7 +504,7 @@ export default function App() {
             }}
             placeholder="输入任务，Cmd/Ctrl + Enter 发送。可以先在右侧启用 Skill 或附加工作区文件。"
           />
-          <button className="primary send" onClick={streaming ? stop : send}>{streaming ? '停止' : '发送'}</button>
+          <button className="primary send" onClick={streamingHere ? stop : send} disabled={streaming && !streamingHere}>{streamingHere ? '停止' : '发送'}</button>
         </div>
       </main>
 

@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { readChatStream } from './chat-stream'
 
 const MONK_ORIGIN = 'https://monk.party'
 
@@ -275,12 +276,12 @@ function setupIpc() {
   })
 
   ipcMain.handle('monk:chat', async (event, payload: { requestId: string; model: string; messages: ChatMessage[]; temperature?: number }) => {
-    const { apiKey } = await readSettings()
-    if (!apiKey) throw new Error('先填写 Monk API Key')
     const send = (data: unknown) => event.sender.send('monk:chat:event', data)
     const abort = new AbortController()
     activeChats.set(payload.requestId, abort)
     try {
+      const { apiKey } = await readSettings()
+      if (!apiKey) throw new Error('先填写 Monk API Key')
       const res = await monkFetch(`${MONK_ORIGIN}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
@@ -296,36 +297,7 @@ function setupIpc() {
       if (!res.ok || !res.body) {
         throw new Error(await responseError(res))
       }
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() || ''
-        for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed.startsWith('data:')) continue
-          const data = trimmed.slice(5).trim()
-          if (data === '[DONE]') {
-            send({ requestId: payload.requestId, type: 'done' })
-            continue
-          }
-          try {
-            const json = JSON.parse(data)
-            const delta = json.choices?.[0]?.delta || {}
-            const content = delta.content || ''
-            const reasoning = delta.reasoning_content || delta.reasoning || ''
-            if (content) send({ requestId: payload.requestId, type: 'content', content })
-            if (reasoning) send({ requestId: payload.requestId, type: 'reasoning', content: reasoning })
-            if (json.usage) send({ requestId: payload.requestId, type: 'usage', usage: json.usage })
-          } catch {
-            // ignore partial SSE json chunks
-          }
-        }
-      }
+      await readChatStream(res.body, (delta) => send({ requestId: payload.requestId, ...delta }))
       send({ requestId: payload.requestId, type: 'done' })
       return { ok: true }
     } catch (error) {

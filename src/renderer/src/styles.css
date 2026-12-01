@@ -149,6 +149,16 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
   border-radius: 10px;
   color: var(--danger);
 }
+.generation-notice {
+  margin: 12px 18px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.generation-notice button { flex-shrink: 0; }
 .messages {
   flex: 1;
   overflow: auto;
