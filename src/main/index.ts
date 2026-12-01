@@ -152,7 +152,7 @@ function createWindow() {
   })
 
   const openExternal = (url: string) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {})
   }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url)
