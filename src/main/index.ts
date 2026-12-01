@@ -22,14 +22,14 @@ function settingsFile() {
 }
 
 async function encodeSecret(value?: string) {
-  if (!value) return value
+  if (!value || value.startsWith('enc:v1:')) return value
   try {
     if (await safeStorage.isAsyncEncryptionAvailable()) {
       const encrypted = await safeStorage.encryptStringAsync(value)
       return `enc:v1:${encrypted.toString('base64')}`
     }
   } catch {}
-  return value
+  throw new Error('系统钥匙串加密不可用，无法安全保存凭据')
 }
 
 async function decodeSecret(value?: string) {
@@ -42,23 +42,30 @@ async function decodeSecret(value?: string) {
   }
 }
 
-async function readSettings(): Promise<Settings> {
+async function readStoredSettings(): Promise<Settings> {
   try {
-    const raw = JSON.parse(await fs.readFile(settingsFile(), 'utf8')) as Settings
-    const decoded = { ...raw, apiKey: await decodeSecret(raw.apiKey), sessionCookie: await decodeSecret(raw.sessionCookie) }
-    const shouldMigrate = await safeStorage.isAsyncEncryptionAvailable() && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
-    if (shouldMigrate) await writeSettings(decoded)
-    return decoded
+    return JSON.parse(await fs.readFile(settingsFile(), 'utf8')) as Settings
   } catch {
     return {}
   }
 }
 
+async function readSettings(): Promise<Settings> {
+  const raw = await readStoredSettings()
+  const decoded = { ...raw, apiKey: await decodeSecret(raw.apiKey), sessionCookie: await decodeSecret(raw.sessionCookie) }
+  const shouldMigrate = await safeStorage.isAsyncEncryptionAvailable().catch(() => false) && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
+  if (shouldMigrate) await writeSettings(decoded).catch(() => {})
+  return decoded
+}
+
 async function writeSettings(next: Settings) {
   await fs.mkdir(path.dirname(settingsFile()), { recursive: true })
   const stored = { ...next, apiKey: await encodeSecret(next.apiKey), sessionCookie: await encodeSecret(next.sessionCookie) }
-  await fs.writeFile(settingsFile(), JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 })
-  await fs.chmod(settingsFile(), 0o600).catch(() => {})
+  const file = settingsFile()
+  const tmp = `${file}.${process.pid}.tmp`
+  await fs.writeFile(tmp, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 })
+  await fs.chmod(tmp, 0o600).catch(() => {})
+  await fs.rename(tmp, file)
 }
 
 function publicSettings(s: Settings) {
@@ -72,8 +79,11 @@ function publicSettings(s: Settings) {
 }
 
 async function updateSettings(patch: Partial<Settings>) {
-  const current = await readSettings()
+  const [raw, current] = await Promise.all([readStoredSettings(), readSettings()])
   const next = { ...current, ...patch }
+  for (const key of ['apiKey', 'sessionCookie'] as const) {
+    if (!(key in patch) && raw[key]?.startsWith('enc:v1:') && !current[key]) next[key] = raw[key]
+  }
   await writeSettings(next)
   return publicSettings(next)
 }
@@ -141,9 +151,16 @@ function createWindow() {
     }
   })
 
+  const openExternal = (url: string) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+  }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    openExternal(url)
     return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault()
+    openExternal(url)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -181,6 +198,40 @@ function assertInside(root: string, rel: string) {
   const abs = path.resolve(root, rel)
   const normalizedRoot = path.resolve(root)
   if (!abs.startsWith(normalizedRoot + path.sep) && abs !== normalizedRoot) throw new Error('路径越界')
+  return abs
+}
+
+function insidePath(root: string, target: string) {
+  return target === root || target.startsWith(root + path.sep)
+}
+
+async function assertExistingInside(root: string, rel: string) {
+  const rootReal = await fs.realpath(root)
+  const abs = assertInside(rootReal, rel)
+  const targetReal = await fs.realpath(abs)
+  if (!insidePath(rootReal, targetReal)) throw new Error('路径越界')
+  return abs
+}
+
+async function assertWritableInside(root: string, rel: string) {
+  const rootReal = await fs.realpath(root)
+  const abs = assertInside(rootReal, rel)
+  let probe = path.dirname(abs)
+  let nearestReal = ''
+  while (!nearestReal) {
+    nearestReal = await fs.realpath(probe).catch(() => '')
+    if (!nearestReal) {
+      const parent = path.dirname(probe)
+      if (parent === probe) throw new Error('路径越界')
+      probe = parent
+    }
+  }
+  if (!insidePath(rootReal, nearestReal)) throw new Error('路径越界')
+  await fs.mkdir(path.dirname(abs), { recursive: true })
+  const parentReal = await fs.realpath(path.dirname(abs))
+  if (!insidePath(rootReal, parentReal)) throw new Error('路径越界')
+  const targetReal = await fs.realpath(abs).catch(() => '')
+  if (targetReal && !insidePath(rootReal, targetReal)) throw new Error('路径越界')
   return abs
 }
 
@@ -253,7 +304,7 @@ function setupIpc() {
   ipcMain.handle('workspace:readFile', async (_e, rel: string) => {
     const { workspacePath } = await readSettings()
     if (!workspacePath) throw new Error('先选择工作区')
-    const abs = assertInside(workspacePath, rel)
+    const abs = await assertExistingInside(workspacePath, rel)
     const st = await fs.stat(abs)
     if (st.size > 240_000) throw new Error('文件超过 240KB，先拆小一点再喂给模型')
     const text = await fs.readFile(abs, 'utf8')
@@ -264,8 +315,7 @@ function setupIpc() {
     if (!workspacePath) throw new Error('先选择工作区')
     const rel = String(payload.path || '').replace(/^\/+/, '')
     if (!rel || rel.includes('..')) throw new Error('文件名不安全')
-    const abs = assertInside(workspacePath, rel)
-    await fs.mkdir(path.dirname(abs), { recursive: true })
+    const abs = await assertWritableInside(workspacePath, rel)
     await fs.writeFile(abs, String(payload.text || ''), { encoding: 'utf8', flag: payload.overwrite ? 'w' : 'wx' })
     return { path: rel, size: Buffer.byteLength(String(payload.text || '')) }
   })
@@ -290,6 +340,7 @@ function setupIpc() {
           model: payload.model,
           messages: payload.messages,
           stream: true,
+          stream_options: { include_usage: true },
           temperature: payload.temperature ?? 0.3,
           max_tokens: 64000
         })

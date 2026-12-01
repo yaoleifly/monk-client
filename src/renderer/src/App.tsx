@@ -65,20 +65,56 @@ function extractArtifacts(messages: Message[]): Artifact[] {
   const ext: Record<string, string> = { javascript: 'js', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', shell: 'sh', bash: 'sh', html: 'html', css: 'css', json: 'json', markdown: 'md', md: 'md', yaml: 'yaml', yml: 'yml' }
   for (const m of messages) {
     if (m.role !== 'assistant' || !m.content) continue
-    const re = /```([^\n`]*)\n([\s\S]*?)```/g
-    let match: RegExpExecArray | null
-    while ((match = re.exec(m.content))) {
-      const info = (match[1] || '').trim()
-      const content = match[2] || ''
-      if (!content.trim()) continue
-      const fileHint = info.match(/(?:file|filename|path)=([^\s]+)/i)?.[1] || info.match(/([\w.-]+\/[\w./-]+\.[A-Za-z0-9]+)/)?.[1] || ''
-      const lang = (info.split(/\s+/)[0] || 'text').toLowerCase()
-      const suffix = ext[lang] || (lang === 'text' ? 'txt' : lang.replace(/[^a-z0-9]/g, '') || 'txt')
-      const filename = fileHint ? fileHint.split('/').filter(Boolean).join('/') : `artifact-${out.length + 1}.${suffix}`
-      out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
+    let open = 0
+    let info = ''
+    let buf: string[] = []
+    const close = () => {
+      const content = buf.join('\n')
+      if (content.trim()) {
+        const fileHint = info.match(/(?:file|filename|path)=([^\s]+)/i)?.[1] || info.match(/([\w.-]+\/[\w./-]+\.[A-Za-z0-9]+)/)?.[1] || ''
+        const lang = (info.split(/\s+/)[0] || 'text').toLowerCase()
+        const suffix = ext[lang] || (lang === 'text' ? 'txt' : lang.replace(/[^a-z0-9]/g, '') || 'txt')
+        const filename = fileHint ? fileHint.split('/').filter(Boolean).join('/') : `artifact-${out.length + 1}.${suffix}`
+        out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
+      }
+      open = 0
+      info = ''
+      buf = []
+    }
+    for (const line of m.content.split('\n')) {
+      if (!open) {
+        const start = line.match(/^(`{3,})[ \t]*([^`]*)$/)
+        if (start) {
+          open = start[1].length
+          info = (start[2] || '').trim()
+          buf = []
+        }
+        continue
+      }
+      const end = line.match(/^(`{3,})[ \t]*$/)
+      if (end && end[1].length >= open) close()
+      else buf.push(line)
     }
   }
   return out
+}
+
+function persistChats(chats: Chat[]) {
+  let next = chats
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      localStorage.setItem('monk-client-chats', JSON.stringify(next))
+      return
+    } catch {
+      if (next.length > 1) next = next.slice(0, -1)
+      else if (next[0]?.messages.length > 1) next = [{ ...next[0], messages: next[0].messages.slice(-Math.max(1, Math.floor(next[0].messages.length / 2))) }]
+      else if (next[0]?.messages.length === 1) {
+        const m = next[0].messages[0]
+        if (m.content.length > 20000 || (m.reasoning || '').length > 20000) next = [{ ...next[0], messages: [{ ...m, content: m.content.slice(-20000), reasoning: m.reasoning?.slice(-20000) }] }]
+        else next = [{ ...next[0], messages: [] }]
+      } else return
+    }
+  }
 }
 
 function emptyChat(): Chat {
@@ -108,6 +144,7 @@ export default function App() {
   const [authNotice, setAuthNotice] = useState('')
   const [account, setAccount] = useState<any>(null)
   const [usage, setUsage] = useState<any>(null)
+  const [usageTradeNo, setUsageTradeNo] = useState('')
   const [opus, setOpus] = useState<any>(null)
 
   const [catalog, setCatalog] = useState<Skill[]>([])
@@ -121,14 +158,15 @@ export default function App() {
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
 
-  const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string } | null>(null)
+  const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string; fallback?: Message } | null>(null)
+  const editingChatId = useRef('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
   const streamingHere = streaming && activeRequest.current?.chatId === activeChat?.id
 
   useEffect(() => {
-    localStorage.setItem('monk-client-chats', JSON.stringify(chats))
+    persistChats(chats)
   }, [chats])
 
   useEffect(() => {
@@ -156,7 +194,7 @@ export default function App() {
                 case 'content': return { ...message, content: message.content + payload.content }
                 case 'reasoning': return { ...message, reasoning: (message.reasoning || '') + payload.content }
                 case 'usage': return { ...message, usage: payload.usage }
-                case 'error': return { ...message, content: message.content || payload.error, error: true }
+                case 'error': return request.fallback ? { ...request.fallback } : { ...message, content: message.content || payload.error, error: true }
                 default: return message
               }
             }),
@@ -237,6 +275,7 @@ export default function App() {
     const me = await window.monk.accountMe()
     setAccount(me)
     const tradeNo = me?.subs?.[0]?.tradeNo
+    setUsageTradeNo(tradeNo || '')
     if (tradeNo) setUsage(await window.monk.accountUsage(tradeNo).catch(() => null))
   }
 
@@ -304,7 +343,8 @@ export default function App() {
     const chat = activeChat || emptyChat()
     const userMsg: Message = { id: uid(), role: 'user', content: text, at: Date.now() }
     setInput('')
-    await generate({ ...chat, title: chat.messages.length ? chat.title : text.slice(0, 24) }, [...chat.messages, userMsg])
+    const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
+    await generate({ ...chat, title }, [...chat.messages, userMsg])
   }
 
   function requireApiKey() {
@@ -316,12 +356,12 @@ export default function App() {
     return true
   }
 
-  async function generate(chat: Chat, base: Message[]) {
+  async function generate(chat: Chat, base: Message[], fallback?: Message) {
     setError('')
     const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
     const nextChat = { ...chat, messages: [...base, assistantMsg], updatedAt: Date.now() }
     const requestId = uid()
-    activeRequest.current = { requestId, chatId: chat.id, messageId: assistantMsg.id }
+    activeRequest.current = { requestId, chatId: chat.id, messageId: assistantMsg.id, fallback }
     setChats((prev) => prev.map((c) => c.id === chat.id ? nextChat : c))
     setStreaming(true)
     try {
@@ -347,7 +387,7 @@ export default function App() {
     const lastUser = [...activeChat.messages].map((m, i) => ({ m, i })).reverse().find((x) => x.m.role === 'user')?.i
     if (lastUser == null) return
     const base = activeChat.messages.slice(0, lastUser + 1)
-    await generate(activeChat, base)
+    await generate(activeChat, base, activeChat.messages[lastUser + 1])
   }
 
   function newChat() {
@@ -358,14 +398,16 @@ export default function App() {
 
   function renameChat() {
     if (!activeChat) return
+    editingChatId.current = activeChat.id
     setTitleDraft(activeChat.title || '新会话')
     setEditingTitle(true)
   }
 
   function saveChatTitle() {
-    if (!activeChat) return
+    const chatId = editingChatId.current
     const title = titleDraft.trim()
-    if (title) setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, title, updatedAt: Date.now() } : c))
+    if (chatId && title) setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, title, updatedAt: Date.now() } : c))
+    editingChatId.current = ''
     setEditingTitle(false)
   }
 
@@ -515,9 +557,9 @@ export default function App() {
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
               {m.content ? <Markdown text={m.content} /> : m.id === activeRequest.current?.messageId ? <div className="typing">正在生成…</div> : null}
               {m.usage && <div className="usage-line">tokens {m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)} · in {m.usage.prompt_tokens || 0} / out {m.usage.completion_tokens || 0}</div>}
-              {m.content && (
+              {(m.content || m.id !== activeRequest.current?.messageId) && (
                 <div className="message-actions">
-                  <button onClick={() => copyMessage(m)}>复制</button>
+                  {m.content && <button onClick={() => copyMessage(m)}>复制</button>}
                   <button onClick={() => deleteMessage(m.id)} disabled={streamingHere}>删除</button>
                 </div>
               )}
@@ -583,6 +625,7 @@ export default function App() {
                   <small>今日 {s.todayRequests} 次 · ¥{s.todayCost}/{s.dailyLimit}</small>
                 </div>
               )) : <p className="muted">登录后显示订阅。</p>}
+              {usage && usageTradeNo && <p className="muted fine-print">滚动用量统计对应第一个订阅：{usageTradeNo}</p>}
               {usage && <div className="usage-grid">
                 <div><b>{usage.hour?.n || 0}</b><span>1 小时请求</span></div>
                 <div><b>{usage.six?.n || 0}</b><span>6 小时请求</span></div>
