@@ -55,23 +55,25 @@ function uiError(error: unknown) {
 
 function Markdown({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null)
+  const trustedCopyButtons = useRef(new WeakSet<HTMLButtonElement>())
   const html = useMemo(() => {
     const raw = marked.parse(text || '', { async: false }) as string
     return DOMPurify.sanitize(raw)
   }, [text])
   useEffect(() => {
     ref.current?.querySelectorAll('pre').forEach((pre) => {
-      if (pre.querySelector('.code-copy')) return
+      pre.querySelectorAll('.code-copy').forEach((el) => el.remove())
       const button = document.createElement('button')
       button.type = 'button'
       button.className = 'code-copy'
       button.textContent = '复制代码'
+      trustedCopyButtons.current.add(button)
       pre.prepend(button)
     })
   }, [html])
   async function onClick(e: React.MouseEvent<HTMLDivElement>) {
     const button = (e.target as HTMLElement).closest('.code-copy') as HTMLButtonElement | null
-    if (!button) return
+    if (!button || !trustedCopyButtons.current.has(button)) return
     const code = button.parentElement?.querySelector('code')?.textContent ?? ''
     try {
       await navigator.clipboard.writeText(code)
