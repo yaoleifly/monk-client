@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attachmentsForWorkspace, editedHistory, estimateTokens } from '../src/renderer/src/chat-utils.ts'
+import { attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -40,4 +40,22 @@ test('attachments from another workspace are never sent', () => {
   const files = [{ root: '/a', path: 'x.ts' }, { root: '/b', path: 'y.ts' }]
   assert.deepEqual(attachmentsForWorkspace(files, '/b').map((f) => f.path), ['y.ts'])
   assert.deepEqual(attachmentsForWorkspace(files, ''), [])
+})
+
+test('artifact extraction accepts indented and CRLF fences and keeps final newline', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '  ```ts\r\nconst x = 1\r\n  ```\r\n' }]
+  const artifacts = extractArtifacts(messages)
+  assert.equal(artifacts.length, 1)
+  assert.equal(artifacts[0].content, 'const x = 1\n')
+  assert.equal(artifacts[0].filename, 'artifact-1.ts')
+})
+
+test('artifact extraction keeps inner short fences inside longer fences', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '````md\n```ts\nconst x = 1\n```\n````\n' }]
+  assert.equal(extractArtifacts(messages)[0]?.content, '```ts\nconst x = 1\n```\n')
+})
+
+test('artifact extraction mirrors markdown end-of-message fence closing', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '```txt\nunfinished' }]
+  assert.equal(extractArtifacts(messages)[0]?.content, 'unfinished\n')
 })

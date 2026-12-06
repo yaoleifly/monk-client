@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, attachmentsForWorkspace, editedHistory, estimateTokens } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, type Artifact } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -10,7 +10,6 @@ type Settings = { hasApiKey: boolean; apiKeyMasked: string; email: string; works
 type Skill = { slug: string; title: string; summary: string; category: string; installs: number; priceCny: number; files: number }
 type ActiveSkill = { slug: string; title: string; text: string }
 type Attachment = { root: string; path: string; text: string }
-type Artifact = { id: string; filename: string; language: string; content: string; messageId: string }
 
 const MODELS = [
   { id: 'monk-coding', name: 'Monk Coding', hint: '写代码 / 工作区' },
@@ -84,45 +83,6 @@ function Markdown({ text }: { text: string }) {
     window.setTimeout(() => { button.textContent = '复制代码' }, 1500)
   }
   return <div ref={ref} className="markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
-}
-
-function extractArtifacts(messages: Message[]): Artifact[] {
-  const out: Artifact[] = []
-  const ext: Record<string, string> = { javascript: 'js', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', shell: 'sh', bash: 'sh', html: 'html', css: 'css', json: 'json', markdown: 'md', md: 'md', yaml: 'yaml', yml: 'yml' }
-  for (const m of messages) {
-    if (m.role !== 'assistant' || !m.content) continue
-    let open = 0
-    let info = ''
-    let buf: string[] = []
-    const close = () => {
-      const content = buf.join('\n')
-      if (content.trim()) {
-        const fileHint = info.match(/(?:file|filename|path)=([^\s]+)/i)?.[1] || info.match(/([\w.-]+\/[\w./-]+\.[A-Za-z0-9]+)/)?.[1] || ''
-        const lang = (info.split(/\s+/)[0] || 'text').toLowerCase()
-        const suffix = ext[lang] || (lang === 'text' ? 'txt' : lang.replace(/[^a-z0-9]/g, '') || 'txt')
-        const filename = fileHint ? fileHint.split('/').filter(Boolean).join('/') : `artifact-${out.length + 1}.${suffix}`
-        out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
-      }
-      open = 0
-      info = ''
-      buf = []
-    }
-    for (const line of m.content.split('\n')) {
-      if (!open) {
-        const start = line.match(/^(`{3,})[ \t]*([^`]*)$/)
-        if (start) {
-          open = start[1].length
-          info = (start[2] || '').trim()
-          buf = []
-        }
-        continue
-      }
-      const end = line.match(/^(`{3,})[ \t]*$/)
-      if (end && end[1].length >= open) close()
-      else buf.push(line)
-    }
-  }
-  return out
 }
 
 function persistChats(chats: Chat[]) {
