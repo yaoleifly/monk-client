@@ -50,19 +50,37 @@ async function readStoredSettings(): Promise<Settings> {
   }
 }
 
-async function readSettings(): Promise<Settings> {
-  const raw = await readStoredSettings()
-  const decoded = { ...raw, apiKey: await decodeSecret(raw.apiKey), sessionCookie: await decodeSecret(raw.sessionCookie) }
-  const shouldMigrate = await safeStorage.isAsyncEncryptionAvailable().catch(() => false) && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
-  if (shouldMigrate) await writeSettings(decoded).catch(() => {})
-  return decoded
+let settingsQueue: Promise<unknown> = Promise.resolve()
+let settingsTmpCounter = 0
+
+function serializeSettings<T>(operation: () => Promise<T>): Promise<T> {
+  const run = settingsQueue.then(operation, operation)
+  settingsQueue = run.then(() => undefined, () => undefined)
+  return run
 }
 
-async function writeSettings(next: Settings) {
+async function decodeSettings(raw: Settings): Promise<Settings> {
+  return { ...raw, apiKey: await decodeSecret(raw.apiKey), sessionCookie: await decodeSecret(raw.sessionCookie) }
+}
+
+async function readSettings(): Promise<Settings> {
+  return serializeSettings(async () => {
+    const raw = await readStoredSettings()
+    const decoded = await decodeSettings(raw)
+    const shouldMigrate = await safeStorage.isAsyncEncryptionAvailable().catch(() => false) && [raw.apiKey, raw.sessionCookie].some((v) => v && !v.startsWith('enc:v1:'))
+    if (shouldMigrate) await writeSettings(decoded).catch(() => {})
+    return decoded
+  })
+}
+
+async function writeSettings(next: Settings, preserve: Partial<Settings> = {}) {
   await fs.mkdir(path.dirname(settingsFile()), { recursive: true })
-  const stored = { ...next, apiKey: await encodeSecret(next.apiKey), sessionCookie: await encodeSecret(next.sessionCookie) }
+  const stored = { ...next }
+  for (const key of ['apiKey', 'sessionCookie'] as const) {
+    stored[key] = preserve[key] !== undefined ? preserve[key] : await encodeSecret(next[key])
+  }
   const file = settingsFile()
-  const tmp = `${file}.${process.pid}.tmp`
+  const tmp = `${file}.${process.pid}.${Date.now()}.${settingsTmpCounter++}.tmp`
   await fs.writeFile(tmp, JSON.stringify(stored, null, 2), { encoding: 'utf8', mode: 0o600 })
   await fs.chmod(tmp, 0o600).catch(() => {})
   await fs.rename(tmp, file)
@@ -79,13 +97,18 @@ function publicSettings(s: Settings) {
 }
 
 async function updateSettings(patch: Partial<Settings>) {
-  const [raw, current] = await Promise.all([readStoredSettings(), readSettings()])
-  const next = { ...current, ...patch }
-  for (const key of ['apiKey', 'sessionCookie'] as const) {
-    if (!(key in patch) && raw[key]?.startsWith('enc:v1:') && !current[key]) next[key] = raw[key]
-  }
-  await writeSettings(next)
-  return publicSettings(next)
+  return serializeSettings(async () => {
+    const raw = await readStoredSettings()
+    const current = await decodeSettings(raw)
+    const next = { ...current, ...patch }
+    const preserve: Partial<Settings> = {}
+    for (const key of ['apiKey', 'sessionCookie'] as const) {
+      // Unrelated settings updates must not rewrite credential bytes; legacy plaintext is migrated when encryption is available.
+      if (!(key in patch) && raw[key]) preserve[key] = raw[key]
+    }
+    await writeSettings(next, preserve)
+    return publicSettings(next)
+  })
 }
 
 async function monkFetch(url: string, init: RequestInit = {}, useAccountCookie = false) {
