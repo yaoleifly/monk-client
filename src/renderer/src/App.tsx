@@ -424,7 +424,8 @@ export default function App() {
     const lastUser = [...activeChat.messages].map((m, i) => ({ m, i })).reverse().find((x) => x.m.role === 'user')?.i
     if (lastUser == null) return
     const base = activeChat.messages.slice(0, lastUser + 1)
-    await generate(activeChat, base, [activeChat.messages[lastUser + 1]])
+    const previousReply = activeChat.messages[lastUser + 1]
+    await generate(activeChat, base, previousReply ? [previousReply] : undefined)
   }
 
   function newChat() {
