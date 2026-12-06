@@ -7,9 +7,9 @@
 | 维度 | Alma 公开能力 | monk-client 当前 | 差距判断 |
 |---|---|---|---|
 | 入门 | 本地优先、快速配置 provider、Tool Model 单独配置 | API Key 校验、邮箱登录用途说明、中文示例草稿 | 首次真实配置与发送体验待授权 UI 验收 |
-| 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息 | Markdown、复制/删除、停止/重新生成、usage、请求隔离与失败恢复 | 缺编辑重发、LaTeX、代码块增强、上下文长度提示 |
+| 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息、上下文用量指示 | Markdown、复制/删除、编辑重发、代码块复制、上下文估算、停止/重新生成、usage、请求隔离与失败恢复 | 缺 LaTeX、语法高亮、线程内搜索；上下文上限仍是估算 |
 | 工具 | Auto/Manual/All/None 工具选择，文件、shell、web search | 尚无真正 tool loop | 核心大差距 |
-| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件、artifact 可写入 | 缺自动上下文、diff 审批、undo、shell |
+| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、artifact 可写入 | 缺 `@file`、自动上下文、diff 审批、undo、shell |
 | Memory | memory-first，跨会话记忆，设置页可配置 | 无 | 核心大差距 |
 | Skills | 自定义 prompt/workflow 扩展 | 已接 Monk Skill 目录并注入 | 有 Monk 生态优势，缺本地自定义 Skill 管理 |
 | MCP | 第三方集成扩展 | 无 | 核心大差距 |
@@ -21,7 +21,7 @@
 
 ## 近期待赶超点（优先级）
 
-1. **消息级操作**：复制/删除已有基础实现，下一步做编辑重发、错误重试入口、代码块复制和更好的样式。
+1. **消息级操作**：复制/删除/编辑重发/代码块复制已完成；剩 LaTeX、语法高亮、线程内搜索。
 2. **真正 workspace copilot**：`@file`、上下文索引、diff 审批、undo、命令确认执行。
 3. **Memory-first**：本地记忆面板 + 自动候选记忆，不做隐形记忆。
 4. **Artifacts 预览**：HTML/SVG/React artifact 侧边预览和版本历史。
@@ -40,6 +40,18 @@
 - `npm run test:chat` 8 项通过，覆盖 UTF-8/CRLF 分片、推理与 usage、末尾无换行、`[DONE]` 后断开开放连接、SSE 注释与多行 data、流内错误、损坏 JSON、读取异常。
 - `npm run typecheck`、`npm run build` 通过。
 - UI 驱动录屏、真实 Key 流式调用、停止/重新生成及 workspace 写入交互待验收。本会话未获得明确 UI 驱动测试授权。
+
+## 2026-12-06 公开来源复核
+
+- Alma Chat 文档（重新核对）：回答后支持 Copy / Edit（编辑消息并重新生成）/ Delete；代码块有复制按钮、可选行号与换行；上下文指示显示当前用量、最大上下文并在接近上限时警告；Cmd/Ctrl+F 线程内搜索。本轮补齐编辑重发、代码块复制和上下文估算提示。Monk 的差异：替换多条后续消息前先确认，估算值包含已启用 Skill 与附件，让用户知道是哪部分在占上下文。仍缺模型真实上限、LaTeX、语法高亮、线程内搜索。https://alma.now/docs/guide/chat
+- Alma v0.4.1701（2026-12-06）修复无项目时「新建标签页」列出错误工作区的 agent、设置入口对应错误计算机。说明 Alma 也在处理「上下文属于哪个工作区」的问题。本轮对应修复：Monk 附件绑定所属工作区，切换目录后旧附件不再发送给模型。https://github.com/yetone/alma-releases/releases/tag/v0.4.1701
+- Alma v0.4.1702 修复 herdr skill 把示例卡片行误显示为不存在的聊天；v0.4.1703 是移动端小游戏，与桌面工作台无关。Agent 驾驶舱仍是长期差距。https://github.com/yetone/alma-releases/releases/tag/v0.4.1702
+
+### 本轮验证（2026-12-06）
+
+- `npm run test:chat` 13 项通过（新增 5 项：编辑截断、拒绝非法编辑、token 估算、跨工作区附件过滤）。
+- `npm run typecheck`、`npm run build` 通过。
+- 未做 UI 驱动录屏：本会话没有明确 UI 测试授权，也没有 QA Key。
 
 ## 每次自动迭代必须回答
 
