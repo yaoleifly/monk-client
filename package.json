@@ -11,7 +11,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
-    "test:chat": "node --experimental-strip-types --test tests/chat-stream.test.ts",
+    "test:chat": "node --experimental-strip-types --test tests/chat-stream.test.ts tests/chat-utils.test.ts",
     "start": "electron-vite preview",
     "postinstall": "node node_modules/electron/install.js"
   },

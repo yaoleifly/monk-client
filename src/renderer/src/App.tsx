@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { CONTEXT_WARN_TOKENS, attachmentsForWorkspace, editedHistory, estimateTokens } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -8,7 +9,7 @@ type Chat = { id: string; title: string; model: string; messages: Message[]; upd
 type Settings = { hasApiKey: boolean; apiKeyMasked: string; email: string; workspacePath: string; loggedIn: boolean }
 type Skill = { slug: string; title: string; summary: string; category: string; installs: number; priceCny: number; files: number }
 type ActiveSkill = { slug: string; title: string; text: string }
-type Attachment = { path: string; text: string }
+type Attachment = { root: string; path: string; text: string }
 type Artifact = { id: string; filename: string; language: string; content: string; messageId: string }
 
 const MODELS = [
@@ -53,11 +54,34 @@ function uiError(error: unknown) {
 }
 
 function Markdown({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => {
     const raw = marked.parse(text || '', { async: false }) as string
     return DOMPurify.sanitize(raw)
   }, [text])
-  return <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />
+  useEffect(() => {
+    ref.current?.querySelectorAll('pre').forEach((pre) => {
+      if (pre.querySelector('.code-copy')) return
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'code-copy'
+      button.textContent = '复制代码'
+      pre.prepend(button)
+    })
+  }, [html])
+  async function onClick(e: React.MouseEvent<HTMLDivElement>) {
+    const button = (e.target as HTMLElement).closest('.code-copy') as HTMLButtonElement | null
+    if (!button) return
+    const code = button.parentElement?.querySelector('code')?.textContent ?? ''
+    try {
+      await navigator.clipboard.writeText(code)
+      button.textContent = '已复制'
+    } catch {
+      button.textContent = '复制失败'
+    }
+    window.setTimeout(() => { button.textContent = '复制代码' }, 1500)
+  }
+  return <div ref={ref} className="markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
 }
 
 function extractArtifacts(messages: Message[]): Artifact[] {
@@ -157,6 +181,10 @@ export default function App() {
   const [chatQuery, setChatQuery] = useState('')
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
+  const [attachingPath, setAttachingPath] = useState('')
+  const [workspaceNotice, setWorkspaceNotice] = useState('')
+  const [editingMessageId, setEditingMessageId] = useState('')
+  const [editDraft, setEditDraft] = useState('')
 
   const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string; fallback?: Message } | null>(null)
   const editingChatId = useRef('')
@@ -164,6 +192,7 @@ export default function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
   const streamingHere = streaming && activeRequest.current?.chatId === activeChat?.id
+  const currentAttachments = attachmentsForWorkspace(attachments, workspacePath)
 
   useEffect(() => {
     persistChats(chats)
@@ -219,8 +248,12 @@ export default function App() {
     setSettings(s)
     setWorkspacePath(s.workspacePath || '')
     if (s.workspacePath) {
-      const ws = await window.monk.workspaceTree().catch(() => null)
-      if (ws) setTree(ws.tree || [])
+      try {
+        const ws = await window.monk.workspaceTree()
+        setTree(ws.tree || [])
+      } catch (error) {
+        setWorkspaceNotice(`工作区读取失败：${uiError(error)}。可以重新选择目录。`)
+      }
     }
     if (s.loggedIn) loadAccount().catch(() => {})
     if (s.hasApiKey) loadOpus().catch(() => {})
@@ -307,17 +340,32 @@ export default function App() {
   }
 
   async function chooseWorkspace() {
-    const r = await window.monk.chooseWorkspace()
-    if (!r.canceled) {
+    try {
+      const r = await window.monk.chooseWorkspace()
+      if (r.canceled) return
+      const dropped = attachments.filter((a) => a.root !== r.path).length
+      setAttachments((prev) => attachmentsForWorkspace(prev, r.path))
       setWorkspacePath(r.path)
       setTree(r.tree || [])
+      setWorkspaceNotice(dropped ? `已切换工作区，移除了 ${dropped} 个旧工作区的附件，避免把别的项目内容发给模型。` : '')
+    } catch (error) {
+      setWorkspaceNotice(`选择工作区失败：${uiError(error)}`)
     }
   }
 
   async function attachFile(path: string) {
-    if (attachments.some((a) => a.path === path)) return
-    const file = await window.monk.readWorkspaceFile(path)
-    setAttachments((prev) => [...prev, { path, text: file.text }])
+    const root = workspacePath
+    if (!root || attachingPath || attachments.some((a) => a.root === root && a.path === path)) return
+    setAttachingPath(path)
+    setWorkspaceNotice('')
+    try {
+      const file = await window.monk.readWorkspaceFile(path)
+      setAttachments((prev) => prev.some((a) => a.root === root && a.path === path) ? prev : [...prev, { root, path, text: file.text }])
+    } catch (error) {
+      setWorkspaceNotice(`无法附加 ${path}：${uiError(error)}`)
+    } finally {
+      setAttachingPath('')
+    }
   }
 
   function systemPrompt() {
@@ -330,9 +378,9 @@ export default function App() {
       for (const s of activeSkills) parts.push(`\n--- Skill: ${s.title} (${s.slug}) ---\n${s.text.slice(0, 24000)}`)
     }
     if (workspacePath) parts.push(`当前本地工作区：${workspacePath}`)
-    if (attachments.length) {
+    if (currentAttachments.length) {
       parts.push('用户显式附加了这些文件：')
-      for (const f of attachments) parts.push(`\n--- File: ${f.path} ---\n${f.text.slice(0, 30000)}`)
+      for (const f of currentAttachments) parts.push(`\n--- File: ${f.path} ---\n${f.text.slice(0, 30000)}`)
     }
     return parts.join('\n')
   }
@@ -375,6 +423,22 @@ export default function App() {
     } finally {
       handleChatEvent({ requestId, type: 'done' })
     }
+  }
+
+  function startEditMessage(m: Message) {
+    if (activeRequest.current) return
+    setEditingMessageId(m.id)
+    setEditDraft(m.content)
+  }
+
+  async function resendEdited() {
+    if (!activeChat || activeRequest.current || !requireApiKey()) return
+    const result = editedHistory(activeChat.messages, editingMessageId, editDraft)
+    if (!result) return
+    if (result.replaced > 1 && !window.confirm(`重新生成会替换这条消息之后的 ${result.replaced} 条消息，继续？`)) return
+    setEditingMessageId('')
+    setEditDraft('')
+    await generate(activeChat, result.base)
   }
 
   function stop() {
@@ -438,6 +502,8 @@ export default function App() {
     const q = skillQuery.trim().toLowerCase()
     return !q || `${s.title} ${s.summary} ${s.slug} ${s.category}`.toLowerCase().includes(q)
   })
+
+  const contextTokens = estimateTokens(systemPrompt()) + (activeChat?.messages || []).reduce((n, m) => n + estimateTokens(m.content), 0) + estimateTokens(input)
 
   const fileRows = tree.filter((x) => x.kind === 'file').slice(0, 240)
   const artifacts = extractArtifacts(activeChat?.messages || [])
@@ -511,7 +577,7 @@ export default function App() {
                 <button onClick={() => setEditingTitle(false)}>取消</button>
               </div>
             ) : <div className="chat-title">{activeChat?.title || '新会话'}</div>}
-            <div className="chat-sub">{activeSkills.length} 个 Skill · {attachments.length} 个文件上下文</div>
+            <div className="chat-sub">{activeSkills.length} 个 Skill · {currentAttachments.length} 个文件上下文</div>
           </div>
           <div className="top-actions">
             <button onClick={renameChat}>重命名</button>
@@ -555,11 +621,29 @@ export default function App() {
             <div key={m.id} className={`message ${m.role} ${m.error ? 'failed' : ''}`}>
               <div className="message-role">{m.role === 'user' ? '你' : 'Monk'}</div>
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
-              {m.content ? <Markdown text={m.content} /> : m.id === activeRequest.current?.messageId ? <div className="typing">正在生成…</div> : null}
+              {editingMessageId === m.id ? (
+                <div className="message-editor">
+                  <textarea
+                    autoFocus
+                    value={editDraft}
+                    onChange={(e) => setEditDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) resendEdited()
+                      if (e.key === 'Escape') setEditingMessageId('')
+                    }}
+                  />
+                  <div className="row">
+                    <button className="primary" onClick={resendEdited} disabled={!editDraft.trim() || streaming}>保存并重新生成</button>
+                    <button onClick={() => setEditingMessageId('')}>取消</button>
+                    <small className="muted">之后的回答会被新回答替换</small>
+                  </div>
+                </div>
+              ) : m.content ? <Markdown text={m.content} /> : m.id === activeRequest.current?.messageId ? <div className="typing">正在生成…</div> : null}
               {m.usage && <div className="usage-line">tokens {m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)} · in {m.usage.prompt_tokens || 0} / out {m.usage.completion_tokens || 0}</div>}
-              {(m.content || m.id !== activeRequest.current?.messageId) && (
+              {editingMessageId !== m.id && (m.content || m.id !== activeRequest.current?.messageId) && (
                 <div className="message-actions">
                   {m.content && <button onClick={() => copyMessage(m)}>复制</button>}
+                  {m.role === 'user' && <button onClick={() => startEditMessage(m)} disabled={streaming}>编辑</button>}
                   <button onClick={() => deleteMessage(m.id)} disabled={streamingHere}>删除</button>
                 </div>
               )}
@@ -578,6 +662,10 @@ export default function App() {
             placeholder="输入任务，Cmd/Ctrl + Enter 发送。可以先在右侧启用 Skill 或附加工作区文件。"
           />
           <button className="primary send" onClick={streamingHere ? stop : send} disabled={streaming && !streamingHere}>{streamingHere ? '停止' : '发送'}</button>
+          <div className={`context-meter ${contextTokens > CONTEXT_WARN_TOKENS ? 'warn' : ''}`}>
+            上下文约 {contextTokens.toLocaleString('zh-CN')} tokens（估算，含 Skill 和附件）
+            {contextTokens > CONTEXT_WARN_TOKENS && ' · 内容很长，建议新开会话或移除部分附件/Skill'}
+          </div>
         </div>
       </main>
 
@@ -691,18 +779,20 @@ export default function App() {
               <h3>本地工作区</h3>
               <p className="muted">{workspacePath || '选择一个项目目录，再把文件喂给当前会话。'}</p>
               <button onClick={chooseWorkspace}>选择目录</button>
+              {workspaceNotice && <p className="notice-text" role="status">{workspaceNotice}</p>}
             </section>
             <div className="active-strip vertical">
-              {attachments.map((f) => <button key={f.path} onClick={() => setAttachments((prev) => prev.filter((x) => x.path !== f.path))}>{f.path} ×</button>)}
+              {currentAttachments.map((f) => <button key={f.path} onClick={() => setAttachments((prev) => prev.filter((x) => x.path !== f.path))}>{f.path} ×</button>)}
             </div>
             <div className="file-list">
               {fileRows.map((f) => (
-                <button key={f.path} onClick={() => attachFile(f.path)}>
+                <button key={f.path} onClick={() => attachFile(f.path)} disabled={!!attachingPath}>
                   <span>{f.path}</span>
-                  <small>{Math.ceil(f.size / 1024)}KB</small>
+                  <small>{attachingPath === f.path ? '读取中…' : currentAttachments.some((a) => a.path === f.path) ? '已附加' : `${Math.ceil(f.size / 1024)}KB`}</small>
                 </button>
               ))}
             </div>
+            {workspacePath && !fileRows.length && <p className="muted">这个目录里没有可附加的文件（已忽略 node_modules、.git 和构建产物）。</p>}
           </div>
         )}
       </aside>

@@ -354,3 +354,20 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 @media (max-width: 1100px) {
   .app { grid-template-columns: 210px minmax(0, 1fr) 310px; }
 }
+.notice-text { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 8px; }
+.markdown pre { position: relative; }
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+.markdown pre:hover .code-copy, .code-copy:focus { opacity: 1; }
+.message-editor { display: grid; gap: 8px; }
+.message-editor textarea { min-height: 90px; resize: vertical; }
+.context-meter { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.context-meter.warn { color: var(--danger); }
