@@ -30,6 +30,7 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
   for (const m of messages) {
     if (m.role !== 'assistant' || !m.content) continue
     let open = 0
+    let contentIndent = 0
     let info = ''
     let buf: string[] = []
     const close = () => {
@@ -42,25 +43,31 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
         out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
       }
       open = 0
+      contentIndent = 0
       info = ''
       buf = []
     }
     for (const rawLine of m.content.split('\n')) {
       const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
       if (!open) {
-        const start = line.match(/^[ \t]{0,3}(`{3,})[ \t]*([^`]*)$/)
+        const start = line.match(/^( {0,3})(`{3,})[ \t]*([^`]*)$/)
         if (start) {
-          open = start[1].length
-          info = (start[2] || '').trim()
+          open = start[2].length
+          contentIndent = start[1].length
+          info = (start[3] || '').trim()
           buf = []
         }
         continue
       }
-      const end = line.match(/^[ \t]{0,3}(`{3,})[ \t]*$/)
-      if (end && end[1].length >= open) close()
-      else buf.push(line)
+      const end = line.match(/^ {0,3}(`{3,})[ \t]*$/)
+      if (end && end[1].length >= open) {
+        close()
+      } else {
+        let stripped = 0
+        while (stripped < contentIndent && line[stripped] === ' ') stripped++
+        buf.push(line.slice(stripped))
+      }
     }
-    if (open) close()
   }
   return out
 }

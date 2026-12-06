@@ -56,7 +56,12 @@ test('artifact extraction keeps inner short fences inside longer fences', () => 
   assert.equal(extractArtifacts(messages)[0]?.content, '```ts\nconst x = 1\n```\n')
 })
 
-test('artifact extraction mirrors markdown end-of-message fence closing', () => {
+test('artifact extraction ignores unfinished streaming fences', () => {
   const messages = [{ id: 'a1', role: 'assistant' as const, content: '```txt\nunfinished' }]
-  assert.equal(extractArtifacts(messages)[0]?.content, 'unfinished\n')
+  assert.equal(extractArtifacts(messages).length, 0)
+})
+
+test('artifact extraction strips indentation owned by an indented fence', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '  ```python\n  print(1)\n    print(2)\n  ```\n' }]
+  assert.equal(extractArtifacts(messages)[0]?.content, 'print(1)\n  print(2)\n')
 })
