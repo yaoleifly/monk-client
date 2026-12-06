@@ -148,7 +148,7 @@ export default function App() {
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editDraft, setEditDraft] = useState('')
 
-  const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string; fallback?: Message } | null>(null)
+  const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string; fallback?: Message[]; fallbackStart?: number } | null>(null)
   const editingChatId = useRef('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -176,22 +176,33 @@ export default function App() {
     const request = activeRequest.current
     if (!request || request.requestId !== payload.requestId) return
     if (payload.type !== 'done') {
-      setChats((prev) => prev.map((chat) => chat.id === request.chatId
-        ? {
+      setChats((prev) => prev.map((chat) => {
+        if (chat.id !== request.chatId) return chat
+        if (payload.type === 'error' && request.fallback) {
+          const placeholderIndex = chat.messages.findIndex((message) => message.id === request.messageId)
+          if (placeholderIndex < 0) return chat
+          const start = Math.min(request.fallbackStart ?? placeholderIndex, placeholderIndex)
+          return {
             ...chat,
-            messages: chat.messages.map((message) => {
-              if (message.id !== request.messageId) return message
-              switch (payload.type) {
-                case 'content': return { ...message, content: message.content + payload.content }
-                case 'reasoning': return { ...message, reasoning: (message.reasoning || '') + payload.content }
-                case 'usage': return { ...message, usage: payload.usage }
-                case 'error': return request.fallback ? { ...request.fallback } : { ...message, content: message.content || payload.error, error: true }
-                default: return message
-              }
-            }),
+            messages: [...chat.messages.slice(0, start), ...request.fallback, ...chat.messages.slice(placeholderIndex + 1)],
             updatedAt: Date.now()
           }
-        : chat))
+        }
+        return {
+          ...chat,
+          messages: chat.messages.map((message) => {
+            if (message.id !== request.messageId) return message
+            switch (payload.type) {
+              case 'content': return { ...message, content: message.content + payload.content }
+              case 'reasoning': return { ...message, reasoning: (message.reasoning || '') + payload.content }
+              case 'usage': return { ...message, usage: payload.usage }
+              case 'error': return { ...message, content: message.content || payload.error, error: true }
+              default: return message
+            }
+          }),
+          updatedAt: Date.now()
+        }
+      }))
     }
     if (payload.type === 'error') setError(payload.error)
     if (payload.type === 'done' || payload.type === 'error') {
@@ -366,12 +377,12 @@ export default function App() {
     return true
   }
 
-  async function generate(chat: Chat, base: Message[], fallback?: Message) {
+  async function generate(chat: Chat, base: Message[], fallback?: Message[], fallbackStart?: number) {
     setError('')
     const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
     const nextChat = { ...chat, messages: [...base, assistantMsg], updatedAt: Date.now() }
     const requestId = uid()
-    activeRequest.current = { requestId, chatId: chat.id, messageId: assistantMsg.id, fallback }
+    activeRequest.current = { requestId, chatId: chat.id, messageId: assistantMsg.id, fallback, fallbackStart }
     setChats((prev) => prev.map((c) => c.id === chat.id ? nextChat : c))
     setStreaming(true)
     try {
@@ -400,7 +411,7 @@ export default function App() {
     if (result.replaced > 1 && !window.confirm(`重新生成会替换这条消息之后的 ${result.replaced} 条消息，继续？`)) return
     setEditingMessageId('')
     setEditDraft('')
-    await generate(activeChat, result.base)
+    await generate(activeChat, result.base, result.rollback, result.base.length - 1)
   }
 
   function stop() {
@@ -413,7 +424,7 @@ export default function App() {
     const lastUser = [...activeChat.messages].map((m, i) => ({ m, i })).reverse().find((x) => x.m.role === 'user')?.i
     if (lastUser == null) return
     const base = activeChat.messages.slice(0, lastUser + 1)
-    await generate(activeChat, base, activeChat.messages[lastUser + 1])
+    await generate(activeChat, base, [activeChat.messages[lastUser + 1]])
   }
 
   function newChat() {

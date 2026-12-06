@@ -15,7 +15,8 @@ export function editedHistory<T extends HistoryMessage>(messages: T[], id: strin
   if (index < 0 || messages[index].role !== 'user' || !text) return null
   return {
     base: [...messages.slice(0, index), { ...messages[index], content: text }],
-    replaced: messages.length - index - 1
+    replaced: messages.length - index - 1,
+    rollback: messages.slice(index)
   }
 }
 

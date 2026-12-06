@@ -14,6 +14,7 @@ test('editing a user message keeps earlier turns and drops later ones', () => {
   assert.ok(result)
   assert.deepEqual(result.base.map((m) => m.content), ['改过的问题'])
   assert.equal(result.replaced, 3)
+  assert.deepEqual(result.rollback.map((m) => m.id), ['u1', 'a1', 'u2', 'a2'])
   assert.equal(history[0].content, '第一问')
 })
 
