@@ -160,3 +160,9 @@ test('mention refs stop before Chinese punctuation and following prose', () => {
   assert.deepEqual(mentionRefs('看 @src/new.ts，这里继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
   assert.deepEqual(mentionRefs('看 @src/new.ts,continue', []), { listed: [], unlisted: ['src/new.ts'] })
 })
+
+test('workspace filenames may contain punctuation before mention punctuation', () => {
+  const files = ['src/报告（草稿）.ts']
+  assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).listed, files)
+  assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).unlisted, [])
+})

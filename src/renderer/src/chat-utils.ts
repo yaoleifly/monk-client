@@ -159,7 +159,7 @@ const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 export function mentionRefs(text: string, paths: string[]) {
   const listed: string[] = []
   const unlisted: string[] = []
-  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@,;:!?)\]}>'"，。；：！？、（【《「『）】》」』]+)/g)) {
+  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@]+)/g)) {
     const token = match[1]
     const hit = paths
       .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
@@ -168,7 +168,8 @@ export function mentionRefs(text: string, paths: string[]) {
       if (!listed.includes(hit)) listed.push(hit)
       continue
     }
-    const candidate = token.replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
+    const delimiterIndex = token.search(/[,;:!?)\]}>'，。；：！？、（【《「『）】》」』]/)
+    const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
     if (looksLikeFilePath(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
   return { listed, unlisted: unlisted.filter((p) => !listed.includes(p)) }
