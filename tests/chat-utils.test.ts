@@ -166,3 +166,9 @@ test('workspace filenames may contain punctuation before mention punctuation', (
   assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).listed, files)
   assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).unlisted, [])
 })
+
+test('quoted file mentions stop before following prose', () => {
+  assert.deepEqual(mentionRefs('看 "@src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 “@src/new.ts”继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 @"src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+})

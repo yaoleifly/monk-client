@@ -155,12 +155,14 @@ export function mentionedPaths(text: string, paths: string[]) {
 }
 
 const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
+const MENTION_PATTERN = /(?<=^|[\s、，。；：！？（【《「『"“‘'])@([^\s@]+)/g
+const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
 export function mentionRefs(text: string, paths: string[]) {
   const listed: string[] = []
   const unlisted: string[] = []
-  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@]+)/g)) {
-    const token = match[1]
+  for (const match of text.matchAll(MENTION_PATTERN)) {
+    const token = match[1].replace(/^[\"'“‘]+/, '')
     const hit = paths
       .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
       .sort((a, b) => b.length - a.length)[0]
@@ -168,7 +170,7 @@ export function mentionRefs(text: string, paths: string[]) {
       if (!listed.includes(hit)) listed.push(hit)
       continue
     }
-    const delimiterIndex = token.search(/[,;:!?)\]}>'，。；：！？、（【《「『）】》」』]/)
+    const delimiterIndex = token.search(UNLISTED_DELIMITER)
     const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
     if (looksLikeFilePath(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
