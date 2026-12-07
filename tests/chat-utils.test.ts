@@ -146,3 +146,12 @@ test('html and svg artifacts become sandbox preview documents', () => {
   assert.equal(previewKind({ language: 'ts', filename: 'a.ts', content: 'const svg = 1' }), null)
   assert.equal(previewDocument({ language: 'css', filename: 'a.css', content: 'a{}' }), '')
 })
+
+test('artifact ids stay stable when earlier replies are removed', () => {
+  const first = { id: 'a1', role: 'assistant' as const, content: '```txt\nfirst\n```\n' }
+  const second = { id: 'a2', role: 'assistant' as const, content: '```txt\nsecond\n```\n' }
+  const before = extractArtifacts([first, second]).find((a) => a.messageId === 'a2')?.id
+  const after = extractArtifacts([second]).find((a) => a.messageId === 'a2')?.id
+  assert.equal(before, 'a2-0')
+  assert.equal(after, before)
+})

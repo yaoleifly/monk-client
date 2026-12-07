@@ -30,17 +30,19 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
   for (const m of messages) {
     if (m.role !== 'assistant' || !m.content) continue
     let open = 0
+    let blockIndex = 0
     let contentIndent = 0
     let info = ''
     let buf: string[] = []
     const close = () => {
+      const index = blockIndex++
       const content = buf.length ? `${buf.join('\n')}\n` : ''
       if (content.trim()) {
         const fileHint = info.match(/(?:file|filename|path)=([^\s]+)/i)?.[1] || info.match(/([\w.-]+\/[\w./-]+\.[A-Za-z0-9]+)/)?.[1] || ''
         const lang = (info.split(/\s+/)[0] || 'text').toLowerCase()
         const suffix = ext[lang] || (lang === 'text' ? 'txt' : lang.replace(/[^a-z0-9]/g, '') || 'txt')
         const filename = fileHint ? fileHint.split('/').filter(Boolean).join('/') : `artifact-${out.length + 1}.${suffix}`
-        out.push({ id: `${m.id}-${out.length}`, filename, language: lang, content, messageId: m.id })
+        out.push({ id: `${m.id}-${index}`, filename, language: lang, content, messageId: m.id })
       }
       open = 0
       contentIndent = 0
