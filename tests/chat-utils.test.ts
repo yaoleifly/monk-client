@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
+
+const history = [
+  { id: 'u1', role: 'user' as const, content: '第一问' },
+  { id: 'a1', role: 'assistant' as const, content: '第一答' },
+  { id: 'u2', role: 'user' as const, content: 'second' },
+  { id: 'a2', role: 'assistant' as const, content: 'answer' }
+]
+
+test('editing a user message keeps earlier turns and drops later ones', () => {
+  const result = editedHistory(history, 'u1', '  改过的问题  ')
+  assert.ok(result)
+  assert.deepEqual(result.base.map((m) => m.content), ['改过的问题'])
+  assert.equal(result.replaced, 3)
+  assert.deepEqual(result.rollback.map((m) => m.id), ['u1', 'a1', 'u2', 'a2'])
+  assert.equal(history[0].content, '第一问')
+})
+
+test('editing the last user message replaces only its answer', () => {
+  const result = editedHistory(history, 'u2', 'second v2')
+  assert.deepEqual(result?.base.map((m) => m.id), ['u1', 'a1', 'u2'])
+  assert.equal(result?.replaced, 1)
+})
+
+test('edit rejects assistant messages, unknown ids and empty text', () => {
+  assert.equal(editedHistory(history, 'a1', 'x'), null)
+  assert.equal(editedHistory(history, 'missing', 'x'), null)
+  assert.equal(editedHistory(history, 'u1', '   '), null)
+})
+
+test('token estimate counts CJK per character and latin per 4 chars', () => {
+  assert.equal(estimateTokens(''), 0)
+  assert.equal(estimateTokens('你好世界'), 4)
+  assert.equal(estimateTokens('abcdefgh'), 2)
+  assert.equal(estimateTokens('你好abcd'), 3)
+})
+
+test('attachments from another workspace are never sent', () => {
+  const files = [{ root: '/a', path: 'x.ts' }, { root: '/b', path: 'y.ts' }]
+  assert.deepEqual(attachmentsForWorkspace(files, '/b').map((f) => f.path), ['y.ts'])
+  assert.deepEqual(attachmentsForWorkspace(files, ''), [])
+})
+
+test('artifact extraction accepts indented and CRLF fences and keeps final newline', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '  ```ts\r\nconst x = 1\r\n  ```\r\n' }]
+  const artifacts = extractArtifacts(messages)
+  assert.equal(artifacts.length, 1)
+  assert.equal(artifacts[0].content, 'const x = 1\n')
+  assert.equal(artifacts[0].filename, 'artifact-1.ts')
+})
+
+test('artifact extraction keeps inner short fences inside longer fences', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '````md\n```ts\nconst x = 1\n```\n````\n' }]
+  assert.equal(extractArtifacts(messages)[0]?.content, '```ts\nconst x = 1\n```\n')
+})
+
+test('artifact extraction ignores unfinished streaming fences', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '```txt\nunfinished' }]
+  assert.equal(extractArtifacts(messages).length, 0)
+})
+
+test('artifact extraction strips indentation owned by an indented fence', () => {
+  const messages = [{ id: 'a1', role: 'assistant' as const, content: '  ```python\n  print(1)\n    print(2)\n  ```\n' }]
+  assert.equal(extractArtifacts(messages)[0]?.content, 'print(1)\n  print(2)\n')
+})
+
+test('thread search finds messages case-insensitively and wraps navigation', () => {
+  assert.deepEqual(findInThread(history, 'ANSWER'), ['a2'])
+  assert.deepEqual(findInThread(history, '第一'), ['u1', 'a1'])
+  assert.deepEqual(findInThread(history, '   '), [])
+  assert.equal(stepIndex(-1, 3, 1), 0)
+  assert.equal(stepIndex(-1, 3, -1), 2)
+  assert.equal(stepIndex(2, 3, 1), 0)
+  assert.equal(stepIndex(0, 3, -1), 2)
+  assert.equal(stepIndex(0, 0, 1), -1)
+})
+
+test('Enter sends but Shift+Enter and IME composition do not', () => {
+  assert.equal(isSendKey({ key: 'Enter' }), true)
+  assert.equal(isSendKey({ key: 'Enter', shiftKey: true }), false)
+  assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false)
+  assert.equal(isSendKey({ key: 'Enter', keyCode: 229 }), false)
+  assert.equal(isSendKey({ key: 'Enter', metaKey: true }), true)
+  assert.equal(isSendKey({ key: 'a' }), false)
+})
+
+test('mod shortcuts use Cmd on macOS and Ctrl elsewhere', () => {
+  assert.equal(isModShortcut({ key: 'n', metaKey: true }, 'n', true), true)
+  assert.equal(isModShortcut({ key: 'n', ctrlKey: true }, 'n', true), false)
+  assert.equal(isModShortcut({ key: 'N', ctrlKey: true }, 'n', false), true)
+  assert.equal(isModShortcut({ key: 'f', ctrlKey: true, shiftKey: true }, 'f', false), false)
+})
+
+test('@ mentions are detected at the caret, ranked and inserted', () => {
+  assert.deepEqual(mentionAt('看看 @src/ap', '看看 @src/ap'.length), { start: 3, query: 'src/ap' })
+  assert.deepEqual(mentionAt('@', 1), { start: 0, query: '' })
+  assert.equal(mentionAt('mail@example.com', 16), null)
+  assert.equal(mentionAt('@a b', 4), null)
+  const files = ['src/renderer/src/App.tsx', 'README.md', 'src/main/index.ts', 'tests/app.test.ts']
+  assert.deepEqual(rankMentionFiles(files, 'app'), ['tests/app.test.ts', 'src/renderer/src/App.tsx'])
+  assert.deepEqual(rankMentionFiles(files, 'zzz'), [])
+  assert.equal(rankMentionFiles(files, '', 2).length, 2)
+  assert.deepEqual(applyMention('看 @ap 吧', 2, 5, 'src/App.tsx'), { text: '看 @src/App.tsx 吧', caret: 15 })
+  assert.deepEqual(mentionedPaths('读 @README.md，再看 @src/main/index.ts 和 @nope 以及 @README.md', files), ['README.md', 'src/main/index.ts'])
+  assert.deepEqual(mentionedPaths('mail@README.md', files), [])
+})
+
+test('thread search ranges stay on original text offsets', () => {
+  const text = 'İstanbul tanbul'
+  const hits = matchRanges(text, 'tanbul')
+  assert.deepEqual(hits, [{ start: 2, end: 8 }, { start: 9, end: 15 }])
+  for (const h of hits) assert.equal(text.slice(h.start, h.end), 'tanbul')
+  assert.deepEqual(matchRanges('İ', 'i'), [{ start: 0, end: 1 }])
+  assert.deepEqual(matchRanges('ABC abc', 'B'), [{ start: 1, end: 2 }, { start: 5, end: 6 }])
+  assert.deepEqual(matchRanges('x', ' '), [])
+  assert.deepEqual(findInThread([{ id: 'm', content: 'İstanbul' }], 'TANBUL'), ['m'])
+})
+
+test('mention refs separate listed files, unlisted paths and plain @ words', () => {
+  const files = ['README.md', 'src/main.ts']
+  const refs = mentionRefs('看 @README.md、@notes.md， @src/new/file.tsx。 @./draft.txt @alice @types/node @https://x.y/a.md @../secret.txt @.env @README.md', files)
+  assert.deepEqual(refs.listed, ['README.md'])
+  assert.deepEqual(refs.unlisted, ['notes.md', 'src/new/file.tsx', 'draft.txt'])
+  assert.deepEqual(mentionRefs('ping @bob', files), { listed: [], unlisted: [] })
+})
+
+test('refreshed attachments replace stale copies in place', () => {
+  const current = [{ root: '/w', path: 'a.json', text: 'old' }, { root: '/w', path: 'b.md', text: 'b' }]
+  const merged = mergeAttachments(current, [{ root: '/w', path: 'a.json', text: 'new' }, { root: '/w', path: 'c.ts', text: 'c' }])
+  assert.deepEqual(merged.map((a) => `${a.path}:${a.text}`), ['a.json:new', 'b.md:b', 'c.ts:c'])
+})
+
+test('html and svg artifacts become sandbox preview documents', () => {
+  const html = { language: 'html', filename: 'artifact-1.html', content: '<h1>Hi</h1>\n' }
+  assert.equal(previewKind(html), 'html')
+  assert.match(previewDocument(html), /^<!doctype html><html><head><meta charset="utf-8"><\/head><body><h1>Hi<\/h1>/)
+  const full = { language: 'html', filename: 'index.html', content: '<!DOCTYPE html><html><body>x</body></html>\n' }
+  assert.equal(previewDocument(full), full.content)
+  const svg = { language: 'xml', filename: 'artifact-2.xml', content: '<?xml version="1.0"?>\n<svg viewBox="0 0 1 1"></svg>\n' }
+  assert.equal(previewKind(svg), 'svg')
+  assert.ok(!previewDocument(svg).includes('<?xml'))
+  assert.match(previewDocument(svg), /<body>\s*<svg viewBox/)
+  assert.equal(previewKind({ language: 'text', filename: 'site/page.htm', content: '<p>x</p>' }), 'html')
+  assert.equal(previewKind({ language: 'ts', filename: 'a.ts', content: 'const svg = 1' }), null)
+  assert.equal(previewDocument({ language: 'css', filename: 'a.css', content: 'a{}' }), '')
+})
+
+test('artifact ids stay stable when earlier replies are removed', () => {
+  const first = { id: 'a1', role: 'assistant' as const, content: '```txt\nfirst\n```\n' }
+  const second = { id: 'a2', role: 'assistant' as const, content: '```txt\nsecond\n```\n' }
+  const before = extractArtifacts([first, second]).find((a) => a.messageId === 'a2')?.id
+  const after = extractArtifacts([second]).find((a) => a.messageId === 'a2')?.id
+  assert.equal(before, 'a2-0')
+  assert.equal(after, before)
+})
+
+test('mention refs stop before Chinese punctuation and following prose', () => {
+  assert.deepEqual(mentionRefs('看 @src/new.ts，这里继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 @src/new.ts,continue', []), { listed: [], unlisted: ['src/new.ts'] })
+})
+
+test('workspace filenames may contain punctuation before mention punctuation', () => {
+  const files = ['src/报告（草稿）.ts']
+  assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).listed, files)
+  assert.deepEqual(mentionRefs('看 @src/报告（草稿）.ts，继续说明', files).unlisted, [])
+})
+
+test('quoted file mentions stop before following prose', () => {
+  assert.deepEqual(mentionRefs('看 "@src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 “@src/new.ts”继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 @"src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+})
