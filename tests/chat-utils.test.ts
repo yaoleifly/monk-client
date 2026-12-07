@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -130,4 +130,19 @@ test('refreshed attachments replace stale copies in place', () => {
   const current = [{ root: '/w', path: 'a.json', text: 'old' }, { root: '/w', path: 'b.md', text: 'b' }]
   const merged = mergeAttachments(current, [{ root: '/w', path: 'a.json', text: 'new' }, { root: '/w', path: 'c.ts', text: 'c' }])
   assert.deepEqual(merged.map((a) => `${a.path}:${a.text}`), ['a.json:new', 'b.md:b', 'c.ts:c'])
+})
+
+test('html and svg artifacts become sandbox preview documents', () => {
+  const html = { language: 'html', filename: 'artifact-1.html', content: '<h1>Hi</h1>\n' }
+  assert.equal(previewKind(html), 'html')
+  assert.match(previewDocument(html), /^<!doctype html><html><head><meta charset="utf-8"><\/head><body><h1>Hi<\/h1>/)
+  const full = { language: 'html', filename: 'index.html', content: '<!DOCTYPE html><html><body>x</body></html>\n' }
+  assert.equal(previewDocument(full), full.content)
+  const svg = { language: 'xml', filename: 'artifact-2.xml', content: '<?xml version="1.0"?>\n<svg viewBox="0 0 1 1"></svg>\n' }
+  assert.equal(previewKind(svg), 'svg')
+  assert.ok(!previewDocument(svg).includes('<?xml'))
+  assert.match(previewDocument(svg), /<body>\s*<svg viewBox/)
+  assert.equal(previewKind({ language: 'text', filename: 'site/page.htm', content: '<p>x</p>' }), 'html')
+  assert.equal(previewKind({ language: 'ts', filename: 'a.ts', content: 'const svg = 1' }), null)
+  assert.equal(previewDocument({ language: 'css', filename: 'a.css', content: 'a{}' }), '')
 })

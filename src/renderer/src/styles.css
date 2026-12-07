@@ -350,6 +350,29 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
   font-size: 12px;
   white-space: pre-wrap;
 }
+.artifact-preview {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.artifact-preview iframe { display: block; width: 100%; height: 320px; border: 0; background: #fff; }
+.artifact-preview.full {
+  position: fixed;
+  inset: 24px;
+  z-index: 50;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.artifact-preview.full iframe { flex: 1; height: auto; }
+.artifact-preview-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.artifact-preview-bar b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.artifact-preview-bar small { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artifact-preview-bar button { padding: 4px 8px; font-size: 12px; }
+.preview-backdrop { position: fixed; inset: 0; z-index: 49; background: rgba(0, 0, 0, 0.55); }
 
 @media (max-width: 1100px) {
   .app { grid-template-columns: 210px minmax(0, 1fr) 310px; }

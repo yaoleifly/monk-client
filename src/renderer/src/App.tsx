@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -27,7 +27,7 @@ const STARTER_TASKS = [
   },
   {
     title: '制作一个网页',
-    prompt: '请为我的个人作品集制作一个简洁的中文网页，包含自我介绍、项目和联系方式。把完整 HTML 和 CSS 放在一个 html 代码块中，方便我在 Artifacts 中下载。',
+    prompt: '请为我的个人作品集制作一个简洁的中文网页，包含自我介绍、项目和联系方式。把完整 HTML 和 CSS 放在一个 html 代码块中，不要依赖外部 CDN，方便我在 Artifacts 中预览和下载。',
     panel: 'artifacts'
   },
   {
@@ -150,6 +150,8 @@ export default function App() {
   const [workspaceNotice, setWorkspaceNotice] = useState('')
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editDraft, setEditDraft] = useState('')
+  const [preview, setPreview] = useState<{ id: string; url: string } | null>(null)
+  const [previewFull, setPreviewFull] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchIndex, setSearchIndex] = useState(-1)
@@ -181,7 +183,7 @@ export default function App() {
     return window.monk.onChatEvent(handleChatEvent)
   }, [])
 
-  const shortcutActions = useRef({ newChat: () => {}, openSearch: () => {} })
+  const shortcutActions = useRef({ newChat: () => {}, openSearch: () => {}, escape: () => {} })
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isModShortcut(e, 'n', IS_MAC)) {
@@ -190,6 +192,8 @@ export default function App() {
       } else if (isModShortcut(e, 'f', IS_MAC)) {
         e.preventDefault()
         shortcutActions.current.openSearch()
+      } else if (e.key === 'Escape') {
+        shortcutActions.current.escape()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -551,7 +555,7 @@ export default function App() {
     setSearchIndex((i) => stepIndex(i, searchMatches.length, delta))
   }
 
-  shortcutActions.current = { newChat, openSearch }
+  shortcutActions.current = { newChat, openSearch, escape: () => { if (previewFull) setPreviewFull(false) } }
 
   function updateMention(text: string, caret: number) {
     const next = mentionAt(text, caret)
@@ -658,6 +662,21 @@ export default function App() {
     link.download = a.filename.split('/').pop() || 'artifact.txt'
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  async function openPreview(a: Artifact) {
+    try {
+      const url = await window.monk.previewArtifact(previewDocument(a))
+      setPreview({ id: a.id, url })
+      setError('')
+    } catch (error) {
+      setError(`无法预览 ${a.filename}：${uiError(error)}`)
+    }
+  }
+
+  function closePreview() {
+    setPreview(null)
+    setPreviewFull(false)
   }
 
   async function saveArtifact(a: Artifact) {
@@ -940,13 +959,30 @@ export default function App() {
           <div className="panel-body">
             <section className="card">
               <h3>Artifacts</h3>
-              <p className="muted">从当前会话的代码块提取。可复制、下载，或保存到当前工作区。</p>
+              <p className="muted">从当前会话的代码块提取。HTML / SVG 可直接预览；也可复制、下载，或保存到当前工作区。</p>
             </section>
             {artifacts.map((a) => (
               <section className="artifact" key={a.id}>
                 <div className="artifact-head"><b>{a.filename}</b><small>{a.language} · {a.content.length} chars</small></div>
-                <pre>{a.content.slice(0, 1200)}{a.content.length > 1200 ? '\n…' : ''}</pre>
+                {preview?.id === a.id ? (
+                  <>
+                    {previewFull && <div className="preview-backdrop" onClick={() => setPreviewFull(false)} />}
+                    <div className={previewFull ? 'artifact-preview full' : 'artifact-preview'}>
+                      <div className="artifact-preview-bar">
+                        {previewFull && <b>{a.filename}</b>}
+                        <small title="页面里的脚本可以运行，但不能联网、弹窗、跳转，也拿不到你的 Key 和本地文件">离线沙箱 · 不联网、不读 Key/文件</small>
+                        <button onClick={() => openPreview(a)} title="用最新内容重新渲染">刷新</button>
+                        <button onClick={() => setPreviewFull(!previewFull)}>{previewFull ? '退出全屏' : '全屏'}</button>
+                        <button onClick={closePreview}>关闭</button>
+                      </div>
+                      <iframe title={`预览 ${a.filename}`} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                    </div>
+                  </>
+                ) : (
+                  <pre>{a.content.slice(0, 1200)}{a.content.length > 1200 ? '\n…' : ''}</pre>
+                )}
                 <div className="row">
+                  {previewKind(a) && preview?.id !== a.id && <button className="primary" onClick={() => openPreview(a)}>预览</button>}
                   <button onClick={() => copyArtifact(a)}>复制</button>
                   <button onClick={() => downloadArtifact(a)}>下载</button>
                   <button onClick={() => saveArtifact(a)} disabled={!workspacePath}>存到工作区</button>

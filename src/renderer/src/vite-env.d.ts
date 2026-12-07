@@ -16,6 +16,7 @@ type MonkBridge = {
   workspaceTree: () => Promise<any>
   readWorkspaceFile: (path: string) => Promise<any>
   writeWorkspaceFile: (path: string, text: string, overwrite?: boolean) => Promise<any>
+  previewArtifact: (html: string) => Promise<string>
   chat: (payload: any) => Promise<any>
   stopChat: (requestId: string) => Promise<any>
   onChatEvent: (listener: (payload: any) => void) => () => void

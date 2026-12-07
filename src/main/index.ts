@@ -1,9 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
+import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { readChatStream } from './chat-stream'
 
 const MONK_ORIGIN = 'https://monk.party'
+const ARTIFACT_SCHEME = 'monk-artifact'
+const ARTIFACT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
+const MAX_ARTIFACT_PREVIEWS = 20
+const artifactPreviews = new Map<string, string>()
+
+protocol.registerSchemesAsPrivileged([{ scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true } }])
 
 type Settings = {
   apiKey?: string
@@ -185,6 +192,9 @@ function createWindow() {
     event.preventDefault()
     openExternal(url)
   })
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && !event.url.startsWith(`${ARTIFACT_SCHEME}://preview/`)) event.preventDefault()
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -343,6 +353,14 @@ function setupIpc() {
     return { path: rel, size: Buffer.byteLength(String(payload.text || '')) }
   })
 
+  ipcMain.handle('artifact:preview', async (_e, html: string) => {
+    if (typeof html !== 'string' || !html.trim()) throw new Error('没有可预览的内容')
+    if (html.length > 2_000_000) throw new Error('内容超过 2MB，请下载后用浏览器打开')
+    const id = crypto.randomUUID()
+    artifactPreviews.set(id, html)
+    while (artifactPreviews.size > MAX_ARTIFACT_PREVIEWS) artifactPreviews.delete(artifactPreviews.keys().next().value as string)
+    return `${ARTIFACT_SCHEME}://preview/${id}`
+  })
   ipcMain.handle('monk:stop', async (_e, requestId: string) => {
     activeChats.get(String(requestId))?.abort()
     return { ok: true }
@@ -384,7 +402,24 @@ function setupIpc() {
   })
 }
 
+function setupArtifactProtocol() {
+  protocol.handle(ARTIFACT_SCHEME, (request) => {
+    const url = new URL(request.url)
+    const html = url.hostname === 'preview' ? artifactPreviews.get(url.pathname.slice(1)) : undefined
+    if (html === undefined) return new Response('预览已过期，请在 Artifacts 里重新点「预览」。', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+    return new Response(html, {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': ARTIFACT_CSP,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-store'
+      }
+    })
+  })
+}
+
 app.whenReady().then(() => {
+  setupArtifactProtocol()
   setupIpc()
   createWindow()
   app.on('activate', () => {

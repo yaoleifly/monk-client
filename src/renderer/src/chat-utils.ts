@@ -181,3 +181,26 @@ export function mergeAttachments<T extends { root: string; path: string }>(curre
   const same = (a: T, b: T) => a.root === b.root && a.path === b.path
   return [...current.map((a) => fresh.find((f) => same(a, f)) || a), ...fresh.filter((f) => !current.some((a) => same(a, f)))]
 }
+
+export type PreviewKind = 'html' | 'svg'
+
+export function previewKind(a: { language: string; filename: string; content: string }): PreviewKind | null {
+  const lang = a.language.toLowerCase()
+  const ext = a.filename.toLowerCase().split('.').pop() || ''
+  if (lang === 'html' || lang === 'htm' || ext === 'html' || ext === 'htm') return 'html'
+  if (lang === 'svg' || ext === 'svg') return 'svg'
+  if ((lang === 'xml' || lang === 'text') && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(a.content)) return 'svg'
+  return null
+}
+
+export function previewDocument(a: { language: string; filename: string; content: string }) {
+  const kind = previewKind(a)
+  if (kind === 'html') {
+    return /^\s*(<!doctype|<html[\s>])/i.test(a.content) ? a.content : `<!doctype html><html><head><meta charset="utf-8"></head><body>${a.content}</body></html>`
+  }
+  if (kind === 'svg') {
+    const svg = a.content.replace(/^\s*<\?xml[^>]*>/i, '')
+    return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;background:#fff}svg{max-width:100%;max-height:100%}</style></head><body>${svg}</body></html>`
+  }
+  return ''
+}
