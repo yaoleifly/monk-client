@@ -159,7 +159,7 @@ const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 export function mentionRefs(text: string, paths: string[]) {
   const listed: string[] = []
   const unlisted: string[] = []
-  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@]+)/g)) {
+  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@,;:!?)\]}>'"，。；：！？、（【《「『）】》」』]+)/g)) {
     const token = match[1]
     const hit = paths
       .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))

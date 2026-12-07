@@ -155,3 +155,8 @@ test('artifact ids stay stable when earlier replies are removed', () => {
   assert.equal(before, 'a2-0')
   assert.equal(after, before)
 })
+
+test('mention refs stop before Chinese punctuation and following prose', () => {
+  assert.deepEqual(mentionRefs('看 @src/new.ts，这里继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+  assert.deepEqual(mentionRefs('看 @src/new.ts,continue', []), { listed: [], unlisted: ['src/new.ts'] })
+})
