@@ -7,9 +7,9 @@
 | 维度 | Alma 公开能力 | monk-client 当前 | 差距判断 |
 |---|---|---|---|
 | 入门 | 本地优先、快速配置 provider、Tool Model 单独配置 | API Key 校验、邮箱登录用途说明、中文示例草稿 | 首次真实配置与发送体验待授权 UI 验收 |
-| 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息、上下文用量指示 | Markdown、复制/删除、编辑重发、代码块复制、上下文估算、停止/重新生成、usage、请求隔离与失败恢复 | 缺 LaTeX、语法高亮、线程内搜索；上下文上限仍是估算 |
+| 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息、上下文用量指示、Cmd/Ctrl+F 线程内搜索、Enter 发送 | Markdown、复制/删除、编辑重发、代码块复制、上下文估算、停止/重新生成、usage、请求隔离与失败恢复、线程内查找（高亮 + 跳转）、Enter 发送（中文输入法安全）、Cmd/Ctrl+N | 缺 LaTeX、语法高亮；上下文上限仍是估算；快捷键不可自定义 |
 | 工具 | Auto/Manual/All/None 工具选择，文件、shell、web search | 尚无真正 tool loop | 核心大差距 |
-| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、artifact 可写入 | 缺 `@file`、自动上下文、diff 审批、undo、shell |
+| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、`@file` 补全与手打路径自动附加、artifact 可写入 | 缺 `@folder`、自动上下文索引、diff 审批、undo、shell |
 | Memory | memory-first，跨会话记忆，设置页可配置 | 无 | 核心大差距 |
 | Skills | 自定义 prompt/workflow 扩展 | 已接 Monk Skill 目录并注入 | 有 Monk 生态优势，缺本地自定义 Skill 管理 |
 | MCP | 第三方集成扩展 | 无 | 核心大差距 |
@@ -21,8 +21,8 @@
 
 ## 近期待赶超点（优先级）
 
-1. **消息级操作**：复制/删除/编辑重发/代码块复制已完成；剩 LaTeX、语法高亮、线程内搜索。
-2. **真正 workspace copilot**：`@file`、上下文索引、diff 审批、undo、命令确认执行。
+1. **消息级操作**：复制/删除/编辑重发/代码块复制/线程内搜索已完成；剩 LaTeX、语法高亮。
+2. **真正 workspace copilot**：`@file` 已完成；剩 `@folder`、上下文索引、diff 审批、undo、命令确认执行。
 3. **Memory-first**：本地记忆面板 + 自动候选记忆，不做隐形记忆。
 4. **Artifacts 预览**：HTML/SVG/React artifact 侧边预览和版本历史。
 5. **Tool loop**：先内置文件/终端/web 工具，再接 MCP；所有危险动作显式确认。
@@ -50,6 +50,19 @@
 ### 本轮验证（2026-12-06）
 
 - `npm run test:chat` 13 项通过（新增 5 项：编辑截断、拒绝非法编辑、token 估算、跨工作区附件过滤）。
+- `npm run typecheck`、`npm run build` 通过。
+- 未做 UI 驱动录屏：本会话没有明确 UI 测试授权，也没有 QA Key。
+
+## 2026-12-07 公开来源复核
+
+- Alma 快捷键文档：Cmd/Ctrl+N 新建会话、Cmd/Ctrl+F 搜索、Enter 发送、Shift+Enter 换行；带修饰键的快捷键在输入框聚焦时也生效；可在 Settings → Keybindings 自定义。本轮对齐默认键位：Enter 发送、Shift+Enter 换行、Cmd/Ctrl+N 新会话、Cmd/Ctrl+F 当前会话查找（输入框聚焦时同样生效）。Monk 的差异：中文输入法组字时按 Enter 只确认候选，不误发；macOS 只认 Cmd、其他平台只认 Ctrl，避免与系统键冲突。仍缺自定义键位。https://alma.now/docs/guide/shortcuts
+- Alma Chat 文档：「Use Cmd/Ctrl+F to search within the current thread」。本轮实现查找条：命中文字高亮、当前命中加深并滚动居中、显示「n / m 条消息」、Enter/Shift+Enter 前后跳、Esc 关闭；高亮用 CSS Custom Highlight API，不改写消息 DOM。https://alma.now/docs/guide/chat
+- Alma Workspace 设置文档：工作区激活时 AI 可引用目录内文件、路径相对工作区根。本轮实现 `@file`：输入 `@` 弹出当前工作区文件候选（文件名前缀优先），↑↓/Tab/Enter 选择后插入路径并附加文件；手打的 `@路径` 在发送时也会读取并附加，读取失败时不发送并提示原因；未选工作区时引导去选择。仍缺 `@folder` 和按 token 预算自动选文件。https://alma.now/docs/settings/workspace
+- Alma v0.4.1801–v0.4.1813（2026-12-07）：浅色主题 `/btw` 侧聊对比度修复、后台会话恢复与重启清理移到 Go 服务、Herdr 设置列出可安装 agent、Go 版 Task 模板。说明 Alma 正在把后台任务/agent 运行时从 Node 主进程拆出去；对 Monk 意味着 Phase 7 agent 驾驶舱应让 monk-pi 会话在独立进程里跑，不阻塞 Electron 主进程。https://github.com/yetone/alma-releases/releases/tag/v0.4.1813 、https://github.com/yetone/alma-releases/releases/tag/v0.4.1806 、https://github.com/yetone/alma-releases/releases/tag/v0.4.1801
+
+### 本轮验证（2026-12-07）
+
+- `npm run test:chat` 21 项通过（新增 4 项：线程查找与循环跳转、Enter/Shift+Enter/输入法组字、Cmd 与 Ctrl 平台区分、`@` 检测/排序/插入/手打路径解析）。
 - `npm run typecheck`、`npm run build` 通过。
 - 未做 UI 驱动录屏：本会话没有明确 UI 测试授权，也没有 QA Key。
 

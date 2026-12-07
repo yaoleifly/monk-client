@@ -31,6 +31,7 @@
 - [x] 会话重命名、删除、搜索。
 - [x] 消息编辑重发、代码块内复制、上下文长度提示（估算值）。
 - [x] 切换工作区时隔离旧附件，附件读取失败可见。
+- [x] 线程内查找（Cmd/Ctrl+F）、Enter 发送 / Shift+Enter 换行（输入法安全）、Cmd/Ctrl+N 新会话。
 - [ ] 完成停止/重新生成与 artifact 保存的授权 UI 回归和真实 QA Key 验收。
 
 验收：真实 `sk-monk-*` 下能完成流式回答，用户可中途停止；代码块能成为 artifact 并保存进 workspace。
@@ -52,11 +53,19 @@
 - `npm run test:chat` 13 项、`npm run typecheck`、`npm run build` 通过。本会话无 UI 驱动测试授权，未录屏。
 - 下一轮：`@file` 引用与自动补全（Phase 2 第一项），或 HTML artifact sandbox 预览。
 
+### 2026-12-07 迭代记录
+
+- Cmd/Ctrl+F 打开当前会话查找条：命中高亮、显示「n / m 条消息」、Enter/Shift+Enter 跳转、Esc 关闭。
+- 输入框改为 Enter 发送、Shift+Enter 换行；中文输入法组字时 Enter 不发送。Cmd/Ctrl+N 新建会话（macOS 只认 Cmd）。
+- `@file`：输入 `@` 弹出工作区文件候选，选择后插入路径并附加；手打 `@路径` 发送时自动附加，读取失败则不发送并提示。
+- 逻辑放在 `chat-utils.ts`，`npm run test:chat` 21 项、`npm run typecheck`、`npm run build` 通过。本会话无 UI 驱动测试授权，未录屏。
+- 下一轮：HTML artifact sandbox 预览（Phase 4 第一项），或 `@folder` + 按 token 预算选文件。
+
 ## Phase 2 — 本地工作区 Copilot
 
 目标：客户端开始理解项目，而不是只能手动附文件。
 
-- `@file` / `@folder` 引用和自动补全。
+- [x] `@file` 引用和自动补全（2026-12-07）；`@folder` 待做。
 - 工作区索引：按 token 预算选择相关文件，不盲目塞全仓库。
 - AI 提议修改以 diff 形式预览；用户确认后写入。
 - Undo / checkpoint：每次写入前自动快照，可一键回滚。
