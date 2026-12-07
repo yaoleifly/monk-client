@@ -72,10 +72,32 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
   return out
 }
 
-export function findInThread<T extends { id: string; content: string }>(messages: T[], query: string) {
+export function matchRanges(text: string, query: string) {
   const q = query.trim().toLowerCase()
-  if (!q) return []
-  return messages.filter((m) => m.content.toLowerCase().includes(q)).map((m) => m.id)
+  if (!q || !text) return []
+  let folded = ''
+  const starts: number[] = []
+  const ends: number[] = []
+  let at = 0
+  for (const ch of text) {
+    const low = ch.toLowerCase()
+    for (let k = 0; k < low.length; k++) {
+      starts.push(at)
+      ends.push(at + ch.length)
+    }
+    folded += low
+    at += ch.length
+  }
+  const out: { start: number; end: number }[] = []
+  for (let i = folded.indexOf(q); i >= 0; i = folded.indexOf(q, i + q.length)) {
+    out.push({ start: starts[i], end: ends[i + q.length - 1] })
+  }
+  return out
+}
+
+export function findInThread<T extends { id: string; content: string }>(messages: T[], query: string) {
+  if (!query.trim()) return []
+  return messages.filter((m) => matchRanges(m.content, query).length > 0).map((m) => m.id)
 }
 
 export function stepIndex(current: number, total: number, delta: 1 | -1) {
@@ -127,13 +149,35 @@ export function applyMention(text: string, start: number, caret: number, path: s
 }
 
 export function mentionedPaths(text: string, paths: string[]) {
-  const out: string[] = []
-  for (const match of text.matchAll(/(?:^|\s)@([^\s@]+)/g)) {
+  return mentionRefs(text, paths).listed
+}
+
+const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
+
+export function mentionRefs(text: string, paths: string[]) {
+  const listed: string[] = []
+  const unlisted: string[] = []
+  for (const match of text.matchAll(/(?<=^|[\s、，。；：！？（【《「『])@([^\s@]+)/g)) {
     const token = match[1]
     const hit = paths
       .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
       .sort((a, b) => b.length - a.length)[0]
-    if (hit && !out.includes(hit)) out.push(hit)
+    if (hit) {
+      if (!listed.includes(hit)) listed.push(hit)
+      continue
+    }
+    const candidate = token.replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
+    if (looksLikeFilePath(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
-  return out
+  return { listed, unlisted: unlisted.filter((p) => !listed.includes(p)) }
+}
+
+function looksLikeFilePath(token: string) {
+  if (!token || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
+  return /^[\w.\-/\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
+}
+
+export function mergeAttachments<T extends { root: string; path: string }>(current: T[], fresh: T[]) {
+  const same = (a: T, b: T) => a.root === b.root && a.path === b.path
+  return [...current.map((a) => fresh.find((f) => same(a, f)) || a), ...fresh.filter((f) => !current.some((a) => same(a, f)))]
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, mentionAt, mentionedPaths, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -209,21 +209,19 @@ export default function App() {
     if (!registry || !HighlightCtor) return
     registry.delete('thread-search')
     registry.delete('thread-search-current')
-    const q = searchQuery.trim().toLowerCase()
     const root = scrollRef.current
-    if (!searchOpen || !q || !root) return
+    if (!searchOpen || !searchQuery.trim() || !root) return
     const all: Range[] = []
     const current: Range[] = []
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const el = node.parentElement
       if (!el || el.closest('.code-copy, .message-actions, .message-role, textarea')) continue
-      const text = (node.textContent || '').toLowerCase()
       const inCurrent = !!currentMatchId && el.closest('[data-mid]')?.getAttribute('data-mid') === currentMatchId
-      for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+      for (const hit of matchRanges(node.textContent || '', searchQuery)) {
         const range = new Range()
-        range.setStart(node, i)
-        range.setEnd(node, i + q.length)
+        range.setStart(node, hit.start)
+        range.setEnd(node, hit.end)
         ;(inCurrent ? current : all).push(range)
       }
     }
@@ -412,10 +410,9 @@ export default function App() {
   async function attachMentioned(text: string) {
     const root = workspacePath
     if (!root) return { ok: true, added: [] as Attachment[] }
-    const paths = mentionedPaths(text, tree.filter((x) => x.kind === 'file').map((x) => x.path))
-      .filter((p) => !attachments.some((a) => a.root === root && a.path === p))
+    const refs = mentionRefs(text, tree.filter((x) => x.kind === 'file').map((x) => x.path))
     const added: Attachment[] = []
-    for (const path of paths) {
+    for (const path of refs.listed) {
       try {
         const file = await window.monk.readWorkspaceFile(path)
         added.push({ root, path, text: file.text })
@@ -424,12 +421,24 @@ export default function App() {
         return { ok: false, added: [] as Attachment[] }
       }
     }
-    if (added.length) setAttachments((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.root === a.root && x.path === a.path))])
+    const missing: string[] = []
+    for (const path of refs.unlisted) {
+      try {
+        const file = await window.monk.readWorkspaceFile(path)
+        added.push({ root, path, text: file.text })
+      } catch {
+        missing.push(path)
+      }
+    }
+    if (missing.length && !window.confirm(`工作区里找不到 ${missing.map((p) => `@${p}`).join('、')}，这些引用不会附加文件内容。仍然发送？`)) {
+      return { ok: false, added: [] as Attachment[] }
+    }
+    if (added.length) setAttachments((prev) => mergeAttachments(prev, added))
     return { ok: true, added }
   }
 
   function systemPrompt(extra: Attachment[] = []) {
-    const files = [...currentAttachments, ...extra.filter((a) => !currentAttachments.some((x) => x.path === a.path))]
+    const files = mergeAttachments(currentAttachments, extra.filter((a) => a.root === workspacePath))
     const parts = [
       '你是 Monk 桌面客户端里的中文 AI 编程助手。回答直接、具体、可执行；涉及代码时优先给出准确修改，不写空泛套话。',
       '如果用户提供了工作区文件，把它当作当前项目上下文；不要假装读取了未提供的文件。'
@@ -500,9 +509,11 @@ export default function App() {
     const result = editedHistory(activeChat.messages, editingMessageId, editDraft)
     if (!result) return
     if (result.replaced > 1 && !window.confirm(`重新生成会替换这条消息之后的 ${result.replaced} 条消息，继续？`)) return
+    const mentioned = await attachMentioned(result.base[result.base.length - 1].content)
+    if (!mentioned.ok || activeRequest.current) return
     setEditingMessageId('')
     setEditDraft('')
-    await generate(activeChat, result.base, result.rollback, result.base.length - 1)
+    await generate(activeChat, result.base, result.rollback, result.base.length - 1, mentioned.added)
   }
 
   function stop() {

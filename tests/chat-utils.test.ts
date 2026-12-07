@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, mentionAt, mentionedPaths, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -105,4 +105,29 @@ test('@ mentions are detected at the caret, ranked and inserted', () => {
   assert.deepEqual(applyMention('看 @ap 吧', 2, 5, 'src/App.tsx'), { text: '看 @src/App.tsx 吧', caret: 15 })
   assert.deepEqual(mentionedPaths('读 @README.md，再看 @src/main/index.ts 和 @nope 以及 @README.md', files), ['README.md', 'src/main/index.ts'])
   assert.deepEqual(mentionedPaths('mail@README.md', files), [])
+})
+
+test('thread search ranges stay on original text offsets', () => {
+  const text = 'İstanbul tanbul'
+  const hits = matchRanges(text, 'tanbul')
+  assert.deepEqual(hits, [{ start: 2, end: 8 }, { start: 9, end: 15 }])
+  for (const h of hits) assert.equal(text.slice(h.start, h.end), 'tanbul')
+  assert.deepEqual(matchRanges('İ', 'i'), [{ start: 0, end: 1 }])
+  assert.deepEqual(matchRanges('ABC abc', 'B'), [{ start: 1, end: 2 }, { start: 5, end: 6 }])
+  assert.deepEqual(matchRanges('x', ' '), [])
+  assert.deepEqual(findInThread([{ id: 'm', content: 'İstanbul' }], 'TANBUL'), ['m'])
+})
+
+test('mention refs separate listed files, unlisted paths and plain @ words', () => {
+  const files = ['README.md', 'src/main.ts']
+  const refs = mentionRefs('看 @README.md、@notes.md， @src/new/file.tsx。 @./draft.txt @alice @types/node @https://x.y/a.md @../secret.txt @.env @README.md', files)
+  assert.deepEqual(refs.listed, ['README.md'])
+  assert.deepEqual(refs.unlisted, ['notes.md', 'src/new/file.tsx', 'draft.txt'])
+  assert.deepEqual(mentionRefs('ping @bob', files), { listed: [], unlisted: [] })
+})
+
+test('refreshed attachments replace stale copies in place', () => {
+  const current = [{ root: '/w', path: 'a.json', text: 'old' }, { root: '/w', path: 'b.md', text: 'b' }]
+  const merged = mergeAttachments(current, [{ root: '/w', path: 'a.json', text: 'new' }, { root: '/w', path: 'c.ts', text: 'c' }])
+  assert.deepEqual(merged.map((a) => `${a.path}:${a.text}`), ['a.json:new', 'b.md:b', 'c.ts:c'])
 })
