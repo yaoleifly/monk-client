@@ -413,7 +413,7 @@ export default function App() {
 
   async function attachMentioned(text: string) {
     const root = workspacePath
-    if (!root) return { ok: true, added: [] as Attachment[] }
+    if (!root) return { ok: true, added: [] as Attachment[], missing: [] as string[] }
     const refs = mentionRefs(text, tree.filter((x) => x.kind === 'file').map((x) => x.path))
     const added: Attachment[] = []
     for (const path of refs.listed) {
@@ -422,7 +422,7 @@ export default function App() {
         added.push({ root, path, text: file.text })
       } catch (error) {
         setError(`无法读取 @${path}：${uiError(error)}。可以删掉这个引用或在「工作区」重新选择目录。`)
-        return { ok: false, added: [] as Attachment[] }
+        return { ok: false, added: [] as Attachment[], missing: [] as string[] }
       }
     }
     const missing: string[] = []
@@ -435,14 +435,16 @@ export default function App() {
       }
     }
     if (missing.length && !window.confirm(`工作区里找不到 ${missing.map((p) => `@${p}`).join('、')}，这些引用不会附加文件内容。仍然发送？`)) {
-      return { ok: false, added: [] as Attachment[] }
+      return { ok: false, added: [] as Attachment[], missing: [] as string[] }
     }
+    if (missing.length) setAttachments((prev) => prev.filter((a) => a.root !== root || !missing.includes(a.path)))
     if (added.length) setAttachments((prev) => mergeAttachments(prev, added))
-    return { ok: true, added }
+    return { ok: true, added, missing }
   }
 
-  function systemPrompt(extra: Attachment[] = []) {
-    const files = mergeAttachments(currentAttachments, extra.filter((a) => a.root === workspacePath))
+  function systemPrompt(extra: Attachment[] = [], omitPaths: string[] = []) {
+    const omit = new Set(omitPaths)
+    const files = mergeAttachments(currentAttachments.filter((a) => !omit.has(a.path)), extra.filter((a) => a.root === workspacePath && !omit.has(a.path)))
     const parts = [
       '你是 Monk 桌面客户端里的中文 AI 编程助手。回答直接、具体、可执行；涉及代码时优先给出准确修改，不写空泛套话。',
       '如果用户提供了工作区文件，把它当作当前项目上下文；不要假装读取了未提供的文件。'
@@ -469,7 +471,7 @@ export default function App() {
     setInput('')
     setMention(null)
     const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
-    await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added)
+    await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added, mentioned.missing)
   }
 
   function requireApiKey() {
@@ -481,7 +483,7 @@ export default function App() {
     return true
   }
 
-  async function generate(chat: Chat, base: Message[], fallback?: Message[], fallbackStart?: number, extraAttachments: Attachment[] = []) {
+  async function generate(chat: Chat, base: Message[], fallback?: Message[], fallbackStart?: number, extraAttachments: Attachment[] = [], omitAttachments: string[] = []) {
     setError('')
     const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
     const nextChat = { ...chat, messages: [...base, assistantMsg], updatedAt: Date.now() }
@@ -491,7 +493,7 @@ export default function App() {
     setStreaming(true)
     try {
       const apiMessages = [
-        { role: 'system', content: systemPrompt(extraAttachments) },
+        { role: 'system', content: systemPrompt(extraAttachments, omitAttachments) },
         ...base.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }))
       ]
       await window.monk.chat({ requestId, model: chat.model, messages: apiMessages })
@@ -517,7 +519,7 @@ export default function App() {
     if (!mentioned.ok || activeRequest.current) return
     setEditingMessageId('')
     setEditDraft('')
-    await generate(activeChat, result.base, result.rollback, result.base.length - 1, mentioned.added)
+    await generate(activeChat, result.base, result.rollback, result.base.length - 1, mentioned.added, mentioned.missing)
   }
 
   function stop() {
