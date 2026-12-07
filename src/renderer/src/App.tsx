@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, type Artifact } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, mentionAt, mentionedPaths, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -36,6 +36,9 @@ const STARTER_TASKS = [
     panel: 'skills'
   }
 ] as const
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)
+const MOD = IS_MAC ? 'Cmd' : 'Ctrl'
 
 const uid = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
@@ -147,11 +150,17 @@ export default function App() {
   const [workspaceNotice, setWorkspaceNotice] = useState('')
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editDraft, setEditDraft] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchIndex, setSearchIndex] = useState(-1)
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
+  const [mentionIndex, setMentionIndex] = useState(0)
 
   const activeRequest = useRef<{ requestId: string; chatId: string; messageId: string; fallback?: Message[]; fallbackStart?: number } | null>(null)
   const editingChatId = useRef('')
   const scrollRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const activeChat = chats.find((c) => c.id === activeChatId) || chats[0]
   const streamingHere = streaming && activeRequest.current?.chatId === activeChat?.id
   const currentAttachments = attachmentsForWorkspace(attachments, workspacePath)
@@ -171,6 +180,65 @@ export default function App() {
   useEffect(() => {
     return window.monk.onChatEvent(handleChatEvent)
   }, [])
+
+  const shortcutActions = useRef({ newChat: () => {}, openSearch: () => {} })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isModShortcut(e, 'n', IS_MAC)) {
+        e.preventDefault()
+        shortcutActions.current.newChat()
+      } else if (isModShortcut(e, 'f', IS_MAC)) {
+        e.preventDefault()
+        shortcutActions.current.openSearch()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const searchMatches = searchOpen ? findInThread(activeChat?.messages || [], searchQuery) : []
+  const currentMatchId = searchMatches[searchIndex] || ''
+
+  useEffect(() => {
+    setSearchIndex(searchMatches.length ? 0 : -1)
+  }, [searchQuery, activeChat?.id])
+
+  useEffect(() => {
+    const registry = (CSS as any).highlights
+    const HighlightCtor = (window as any).Highlight
+    if (!registry || !HighlightCtor) return
+    registry.delete('thread-search')
+    registry.delete('thread-search-current')
+    const q = searchQuery.trim().toLowerCase()
+    const root = scrollRef.current
+    if (!searchOpen || !q || !root) return
+    const all: Range[] = []
+    const current: Range[] = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement
+      if (!el || el.closest('.code-copy, .message-actions, .message-role, textarea')) continue
+      const text = (node.textContent || '').toLowerCase()
+      const inCurrent = !!currentMatchId && el.closest('[data-mid]')?.getAttribute('data-mid') === currentMatchId
+      for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+        const range = new Range()
+        range.setStart(node, i)
+        range.setEnd(node, i + q.length)
+        ;(inCurrent ? current : all).push(range)
+      }
+    }
+    registry.set('thread-search', new HighlightCtor(...all))
+    registry.set('thread-search-current', new HighlightCtor(...current))
+    return () => {
+      registry.delete('thread-search')
+      registry.delete('thread-search-current')
+    }
+  }, [searchOpen, searchQuery, currentMatchId, activeChat?.messages])
+
+  useEffect(() => {
+    if (!currentMatchId) return
+    scrollRef.current?.querySelector(`[data-mid="${CSS.escape(currentMatchId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [currentMatchId])
 
   function handleChatEvent(payload: any) {
     const request = activeRequest.current
@@ -341,7 +409,27 @@ export default function App() {
     }
   }
 
-  function systemPrompt() {
+  async function attachMentioned(text: string) {
+    const root = workspacePath
+    if (!root) return { ok: true, added: [] as Attachment[] }
+    const paths = mentionedPaths(text, tree.filter((x) => x.kind === 'file').map((x) => x.path))
+      .filter((p) => !attachments.some((a) => a.root === root && a.path === p))
+    const added: Attachment[] = []
+    for (const path of paths) {
+      try {
+        const file = await window.monk.readWorkspaceFile(path)
+        added.push({ root, path, text: file.text })
+      } catch (error) {
+        setError(`无法读取 @${path}：${uiError(error)}。可以删掉这个引用或在「工作区」重新选择目录。`)
+        return { ok: false, added: [] as Attachment[] }
+      }
+    }
+    if (added.length) setAttachments((prev) => [...prev, ...added.filter((a) => !prev.some((x) => x.root === a.root && x.path === a.path))])
+    return { ok: true, added }
+  }
+
+  function systemPrompt(extra: Attachment[] = []) {
+    const files = [...currentAttachments, ...extra.filter((a) => !currentAttachments.some((x) => x.path === a.path))]
     const parts = [
       '你是 Monk 桌面客户端里的中文 AI 编程助手。回答直接、具体、可执行；涉及代码时优先给出准确修改，不写空泛套话。',
       '如果用户提供了工作区文件，把它当作当前项目上下文；不要假装读取了未提供的文件。'
@@ -351,9 +439,9 @@ export default function App() {
       for (const s of activeSkills) parts.push(`\n--- Skill: ${s.title} (${s.slug}) ---\n${s.text.slice(0, 24000)}`)
     }
     if (workspacePath) parts.push(`当前本地工作区：${workspacePath}`)
-    if (currentAttachments.length) {
+    if (files.length) {
       parts.push('用户显式附加了这些文件：')
-      for (const f of currentAttachments) parts.push(`\n--- File: ${f.path} ---\n${f.text.slice(0, 30000)}`)
+      for (const f of files) parts.push(`\n--- File: ${f.path} ---\n${f.text.slice(0, 30000)}`)
     }
     return parts.join('\n')
   }
@@ -361,11 +449,14 @@ export default function App() {
   async function send() {
     const text = input.trim()
     if (!text || activeRequest.current || !requireApiKey()) return
+    const mentioned = await attachMentioned(text)
+    if (!mentioned.ok || activeRequest.current) return
     const chat = activeChat || emptyChat()
     const userMsg: Message = { id: uid(), role: 'user', content: text, at: Date.now() }
     setInput('')
+    setMention(null)
     const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
-    await generate({ ...chat, title }, [...chat.messages, userMsg])
+    await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added)
   }
 
   function requireApiKey() {
@@ -377,7 +468,7 @@ export default function App() {
     return true
   }
 
-  async function generate(chat: Chat, base: Message[], fallback?: Message[], fallbackStart?: number) {
+  async function generate(chat: Chat, base: Message[], fallback?: Message[], fallbackStart?: number, extraAttachments: Attachment[] = []) {
     setError('')
     const assistantMsg: Message = { id: uid(), role: 'assistant', content: '', at: Date.now() }
     const nextChat = { ...chat, messages: [...base, assistantMsg], updatedAt: Date.now() }
@@ -387,7 +478,7 @@ export default function App() {
     setStreaming(true)
     try {
       const apiMessages = [
-        { role: 'system', content: systemPrompt() },
+        { role: 'system', content: systemPrompt(extraAttachments) },
         ...base.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }))
       ]
       await window.monk.chat({ requestId, model: chat.model, messages: apiMessages })
@@ -432,6 +523,67 @@ export default function App() {
     const c = emptyChat()
     setChats((prev) => [c, ...prev])
     setActiveChatId(c.id)
+  }
+
+  function openSearch() {
+    setSearchOpen(true)
+    window.setTimeout(() => searchRef.current?.select(), 0)
+  }
+
+  function closeSearch() {
+    setSearchOpen(false)
+    setSearchQuery('')
+    composerRef.current?.focus()
+  }
+
+  function stepSearch(delta: 1 | -1) {
+    setSearchIndex((i) => stepIndex(i, searchMatches.length, delta))
+  }
+
+  shortcutActions.current = { newChat, openSearch }
+
+  function updateMention(text: string, caret: number) {
+    const next = mentionAt(text, caret)
+    setMention(next)
+    setMentionIndex(0)
+  }
+
+  function pickMention(path: string) {
+    const el = composerRef.current
+    if (!mention || !el) return
+    const result = applyMention(input, mention.start, el.selectionStart ?? input.length, path)
+    setInput(result.text)
+    setMention(null)
+    attachFile(path)
+    window.setTimeout(() => {
+      el.focus()
+      el.setSelectionRange(result.caret, result.caret)
+    }, 0)
+  }
+
+  function onComposerKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    const native = e.nativeEvent
+    if (mention && !native.isComposing) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMention(null)
+        return
+      }
+      if (mentionOptions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault()
+        setMentionIndex((i) => stepIndex(i, mentionOptions.length, e.key === 'ArrowDown' ? 1 : -1))
+        return
+      }
+      if (mentionOptions.length && (e.key === 'Tab' || isSendKey(native))) {
+        e.preventDefault()
+        pickMention(mentionOptions[Math.min(mentionIndex, mentionOptions.length - 1)])
+        return
+      }
+    }
+    if (isSendKey(native)) {
+      e.preventDefault()
+      if (!streaming) send()
+    }
   }
 
   function renameChat() {
@@ -480,6 +632,7 @@ export default function App() {
   const contextTokens = estimateTokens(systemPrompt()) + (activeChat?.messages || []).reduce((n, m) => n + estimateTokens(m.content), 0) + estimateTokens(input)
 
   const fileRows = tree.filter((x) => x.kind === 'file').slice(0, 240)
+  const mentionOptions = mention ? rankMentionFiles(tree.filter((x) => x.kind === 'file').map((x) => x.path), mention.query) : []
   const artifacts = extractArtifacts(activeChat?.messages || [])
 
   async function copyArtifact(a: Artifact) {
@@ -571,6 +724,31 @@ export default function App() {
           </div>
         )}
 
+        {searchOpen && (
+          <div className="thread-search" role="search">
+            <input
+              ref={searchRef}
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') closeSearch()
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  stepSearch(e.shiftKey ? -1 : 1)
+                }
+              }}
+              placeholder="在当前会话中查找"
+            />
+            <span className="muted" aria-live="polite">
+              {searchQuery.trim() ? (searchMatches.length ? `${searchIndex + 1} / ${searchMatches.length} 条消息` : '没有匹配') : `Enter 下一个 · Shift+Enter 上一个`}
+            </span>
+            <button onClick={() => stepSearch(-1)} disabled={!searchMatches.length} aria-label="上一个">↑</button>
+            <button onClick={() => stepSearch(1)} disabled={!searchMatches.length} aria-label="下一个">↓</button>
+            <button onClick={closeSearch} aria-label="关闭查找">×</button>
+          </div>
+        )}
+
         <div className="messages" ref={scrollRef}>
           {!activeChat?.messages.length && (
             <div className="hero">
@@ -592,7 +770,7 @@ export default function App() {
             </div>
           )}
           {activeChat?.messages.map((m) => (
-            <div key={m.id} className={`message ${m.role} ${m.error ? 'failed' : ''}`}>
+            <div key={m.id} data-mid={m.id} className={`message ${m.role} ${m.error ? 'failed' : ''} ${m.id === currentMatchId ? 'search-current' : ''}`}>
               <div className="message-role">{m.role === 'user' ? '你' : 'Monk'}</div>
               {m.reasoning && <details className="reasoning"><summary>推理过程</summary><pre>{m.reasoning}</pre></details>}
               {editingMessageId === m.id ? (
@@ -626,14 +804,35 @@ export default function App() {
         </div>
 
         <div className="composer">
+          {mention && (
+            <div className="mention-menu" role="listbox" aria-label="引用工作区文件">
+              {!workspacePath ? (
+                <button onMouseDown={(e) => e.preventDefault()} onClick={() => { setMention(null); setPanel('workspace') }}>先在「工作区」选择项目目录，才能用 @ 引用文件</button>
+              ) : mentionOptions.length ? mentionOptions.map((path, i) => (
+                <button
+                  key={path}
+                  role="option"
+                  aria-selected={i === mentionIndex}
+                  className={i === mentionIndex ? 'active' : ''}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickMention(path)}
+                >
+                  <span>{path.split('/').pop()}</span>
+                  <small>{path}</small>
+                </button>
+              )) : <div className="muted">没有匹配「{mention.query}」的文件</div>}
+            </div>
+          )}
           <textarea
             ref={composerRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send()
+            onChange={(e) => {
+              setInput(e.target.value)
+              updateMention(e.target.value, e.target.selectionStart ?? e.target.value.length)
             }}
-            placeholder="输入任务，Cmd/Ctrl + Enter 发送。可以先在右侧启用 Skill 或附加工作区文件。"
+            onKeyDown={onComposerKeyDown}
+            onBlur={() => setMention(null)}
+            placeholder={`输入任务，Enter 发送，Shift+Enter 换行。输入 @ 引用工作区文件，${MOD}+F 查找，${MOD}+N 新会话。`}
           />
           <button className="primary send" onClick={streamingHere ? stop : send} disabled={streaming && !streamingHere}>{streamingHere ? '停止' : '发送'}</button>
           <div className={`context-meter ${contextTokens > CONTEXT_WARN_TOKENS ? 'warn' : ''}`}>

@@ -71,3 +71,69 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
   }
   return out
 }
+
+export function findInThread<T extends { id: string; content: string }>(messages: T[], query: string) {
+  const q = query.trim().toLowerCase()
+  if (!q) return []
+  return messages.filter((m) => m.content.toLowerCase().includes(q)).map((m) => m.id)
+}
+
+export function stepIndex(current: number, total: number, delta: 1 | -1) {
+  if (total <= 0) return -1
+  if (current < 0) return delta > 0 ? 0 : total - 1
+  return (current + delta + total) % total
+}
+
+export type KeyLike = { key: string; shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; isComposing?: boolean; keyCode?: number }
+
+export function isSendKey(e: KeyLike) {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return false
+  return !e.shiftKey && !e.altKey
+}
+
+export function isModShortcut(e: KeyLike, key: string, mac: boolean) {
+  if (e.key.toLowerCase() !== key || e.shiftKey || e.altKey) return false
+  return mac ? !!e.metaKey && !e.ctrlKey : !!e.ctrlKey && !e.metaKey
+}
+
+export function mentionAt(text: string, caret: number) {
+  const before = text.slice(0, caret)
+  const match = before.match(/(^|\s)@([^\s@]*)$/)
+  if (!match) return null
+  return { start: caret - match[2].length - 1, query: match[2] }
+}
+
+export function rankMentionFiles(paths: string[], query: string, limit = 8) {
+  const q = query.toLowerCase()
+  const scored: { path: string; score: number }[] = []
+  for (const p of paths) {
+    const lower = p.toLowerCase()
+    const name = lower.split('/').pop() || lower
+    let score = -1
+    if (!q) score = 1
+    else if (name.startsWith(q)) score = 4
+    else if (name.includes(q)) score = 3
+    else if (lower.startsWith(q)) score = 2
+    else if (lower.includes(q)) score = 1
+    if (score >= 0) scored.push({ path: p, score })
+  }
+  return scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path)).slice(0, limit).map((x) => x.path)
+}
+
+export function applyMention(text: string, start: number, caret: number, path: string) {
+  const insert = `@${path} `
+  const next = text.slice(0, start) + insert + text.slice(caret).replace(/^ /, '')
+  return { text: next, caret: start + insert.length }
+}
+
+export function mentionedPaths(text: string, paths: string[]) {
+  const out: string[] = []
+  for (const match of text.matchAll(/(?:^|\s)@([^\s@]+)/g)) {
+    const token = match[1]
+    const hit = paths
+      .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
+      .sort((a, b) => b.length - a.length)[0]
+    if (hit && !out.includes(hit)) out.push(hit)
+  }
+  return out
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts } from '../src/renderer/src/chat-utils.ts'
+import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, mentionAt, mentionedPaths, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -64,4 +64,45 @@ test('artifact extraction ignores unfinished streaming fences', () => {
 test('artifact extraction strips indentation owned by an indented fence', () => {
   const messages = [{ id: 'a1', role: 'assistant' as const, content: '  ```python\n  print(1)\n    print(2)\n  ```\n' }]
   assert.equal(extractArtifacts(messages)[0]?.content, 'print(1)\n  print(2)\n')
+})
+
+test('thread search finds messages case-insensitively and wraps navigation', () => {
+  assert.deepEqual(findInThread(history, 'ANSWER'), ['a2'])
+  assert.deepEqual(findInThread(history, '第一'), ['u1', 'a1'])
+  assert.deepEqual(findInThread(history, '   '), [])
+  assert.equal(stepIndex(-1, 3, 1), 0)
+  assert.equal(stepIndex(-1, 3, -1), 2)
+  assert.equal(stepIndex(2, 3, 1), 0)
+  assert.equal(stepIndex(0, 3, -1), 2)
+  assert.equal(stepIndex(0, 0, 1), -1)
+})
+
+test('Enter sends but Shift+Enter and IME composition do not', () => {
+  assert.equal(isSendKey({ key: 'Enter' }), true)
+  assert.equal(isSendKey({ key: 'Enter', shiftKey: true }), false)
+  assert.equal(isSendKey({ key: 'Enter', isComposing: true }), false)
+  assert.equal(isSendKey({ key: 'Enter', keyCode: 229 }), false)
+  assert.equal(isSendKey({ key: 'Enter', metaKey: true }), true)
+  assert.equal(isSendKey({ key: 'a' }), false)
+})
+
+test('mod shortcuts use Cmd on macOS and Ctrl elsewhere', () => {
+  assert.equal(isModShortcut({ key: 'n', metaKey: true }, 'n', true), true)
+  assert.equal(isModShortcut({ key: 'n', ctrlKey: true }, 'n', true), false)
+  assert.equal(isModShortcut({ key: 'N', ctrlKey: true }, 'n', false), true)
+  assert.equal(isModShortcut({ key: 'f', ctrlKey: true, shiftKey: true }, 'f', false), false)
+})
+
+test('@ mentions are detected at the caret, ranked and inserted', () => {
+  assert.deepEqual(mentionAt('看看 @src/ap', '看看 @src/ap'.length), { start: 3, query: 'src/ap' })
+  assert.deepEqual(mentionAt('@', 1), { start: 0, query: '' })
+  assert.equal(mentionAt('mail@example.com', 16), null)
+  assert.equal(mentionAt('@a b', 4), null)
+  const files = ['src/renderer/src/App.tsx', 'README.md', 'src/main/index.ts', 'tests/app.test.ts']
+  assert.deepEqual(rankMentionFiles(files, 'app'), ['tests/app.test.ts', 'src/renderer/src/App.tsx'])
+  assert.deepEqual(rankMentionFiles(files, 'zzz'), [])
+  assert.equal(rankMentionFiles(files, '', 2).length, 2)
+  assert.deepEqual(applyMention('看 @ap 吧', 2, 5, 'src/App.tsx'), { text: '看 @src/App.tsx 吧', caret: 15 })
+  assert.deepEqual(mentionedPaths('读 @README.md，再看 @src/main/index.ts 和 @nope 以及 @README.md', files), ['README.md', 'src/main/index.ts'])
+  assert.deepEqual(mentionedPaths('mail@README.md', files), [])
 })
