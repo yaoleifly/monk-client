@@ -970,12 +970,12 @@ export default function App() {
                     <div className={previewFull ? 'artifact-preview full' : 'artifact-preview'}>
                       <div className="artifact-preview-bar">
                         {previewFull && <b>{a.filename}</b>}
-                        <small title="页面里的脚本可以运行，但不能联网、弹窗、跳转，也拿不到你的 Key 和本地文件">离线沙箱 · 不联网、不读 Key/文件</small>
+                        <small title="页面脚本已禁用，不能联网、弹窗、跳转，也拿不到你的 Key、IP 和本地文件">离线沙箱 · 禁脚本/联网 · 不读 Key/文件</small>
                         <button onClick={() => openPreview(a)} title="用最新内容重新渲染">刷新</button>
                         <button onClick={() => setPreviewFull(!previewFull)}>{previewFull ? '退出全屏' : '全屏'}</button>
                         <button onClick={closePreview}>关闭</button>
                       </div>
-                      <iframe title={`预览 ${a.filename}`} src={preview.url} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                      <iframe title={`预览 ${a.filename}`} src={preview.url} sandbox="" referrerPolicy="no-referrer" />
                     </div>
                   </>
                 ) : (

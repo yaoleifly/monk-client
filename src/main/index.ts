@@ -6,7 +6,7 @@ import { readChatStream } from './chat-stream'
 
 const MONK_ORIGIN = 'https://monk.party'
 const ARTIFACT_SCHEME = 'monk-artifact'
-const ARTIFACT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
+const ARTIFACT_CSP = "default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
 const MAX_ARTIFACT_PREVIEWS = 20
 const artifactPreviews = new Map<string, string>()
 
