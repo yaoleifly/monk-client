@@ -61,6 +61,13 @@
 - 逻辑放在 `chat-utils.ts`，`npm run test:chat` 21 项、`npm run typecheck`、`npm run build` 通过。本会话无 UI 驱动测试授权，未录屏。
 - 下一轮：HTML artifact sandbox 预览（Phase 4 第一项），或 `@folder` + 按 token 预算选文件。
 
+### 2026-12-08 迭代记录
+
+- 修复 PR #1 Devin Review 的 4 条问题：线程查找对 `İstanbul` 这类小写后变长的字符不再越界崩溃（按原文偏移高亮）；`@file` 每次发送都重读，文件改了不会发旧内容；不在文件列表里的 `@路径`（新建文件、超出扫描上限）也会尝试读取，找不到时先确认再发送；编辑重发也会附加新写的 `@file`。中文标点后（`、`，`，`）的 `@` 也能识别。
+- Artifacts 新增 HTML / SVG 预览：主进程用 `monk-artifact://` 协议托管内容并加独立 CSP（禁网络、禁表单），iframe `sandbox="allow-scripts"`（无同源、无弹窗、无顶层跳转），并拦截子框架跳转。支持全屏、刷新、关闭、Esc 退出全屏。
+- `npm run test:chat` 25 项、`npm run typecheck`、`npm run build` 通过。本会话无 UI 驱动测试授权，未录屏；Electron 二进制下载被网络策略拦截，未做运行时冒烟。
+- 下一轮：Mermaid 渲染 / 代码语法高亮，或 `@folder` + 按 token 预算选文件。
+
 ## Phase 2 — 本地工作区 Copilot
 
 目标：客户端开始理解项目，而不是只能手动附文件。
@@ -88,7 +95,7 @@
 
 目标：回答产生的文件、页面和报告成为一等公民。
 
-- HTML artifact 预览（sandbox iframe）与版本历史。
+- [x] HTML / SVG artifact 离线沙箱预览、全屏（2026-12-08）；版本历史待做。
 - 图表、表格、Mermaid、React 小组件渲染。
 - artifact 与 workspace 双向同步。
 - 一键导出 Markdown / HTML / PDF。
