@@ -74,7 +74,8 @@
 - 会话支持置顶并按「置顶 + 最近更新」排序；当前会话可导出 Markdown（含模型、时间、消息和 token usage）。
 - `@file` 升级为文件/文件夹混合补全：`@folder` 或 `@folder/` 会按最多 8 个文件、约 24KB 预算选择 README/config/index 等优先文件，发送时重读，并在聊天顶部说明附加/跳过数量。
 - 输入“请记住… / 以后… / 这个项目…”时只展示记忆候选；用户明确点「存为全局/项目」后才写入本地记忆，绝不自动保存。
-- `npm run test:chat` 35 项、`npm run typecheck`、`npm run build` 通过。本会话没有新的 UI 驱动测试授权，未录屏，也未调用真实模型。
+- 修复两个存量硬伤：folder 补全标签不再空白、超大普通文件不会吃光整个 folder 预算；生成结束后未闭合代码 fence 可作为 artifact 导出，流式中途仍不导出半截文件。
+- `npm run test:chat` 38 项、`npm run typecheck`、`npm run build` 通过。本会话没有新的 UI 驱动测试授权，未录屏，也未调用真实模型。
 - 下一轮：diff 审批 + undo checkpoint，或代码语法高亮。
 
 ## Phase 2 — 本地工作区 Copilot

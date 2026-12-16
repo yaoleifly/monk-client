@@ -87,7 +87,7 @@
 
 ### 本轮验证（2026-12-16）
 
-- `npm run test:chat` 35 项通过（覆盖记忆范围过滤、置顶排序、Markdown 导出、folder 引用与预算选择、记忆候选识别）。
+- `npm run test:chat` 38 项通过（覆盖记忆范围过滤、置顶排序、Markdown 导出、folder 引用与预算选择、记忆候选识别）。
 - `npm run typecheck`、`npm run build` 通过。
 - 未做 UI 驱动录屏：本轮没有新的明确 UI 测试授权；未调用真实模型或 QA Key。
 
