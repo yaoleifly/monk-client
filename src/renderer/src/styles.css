@@ -236,7 +236,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 .panel { display: flex; flex-direction: column; }
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
   padding: 12px;
   border-bottom: 1px solid var(--line);
@@ -436,3 +436,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 .mention-menu button.active, .mention-menu button:hover { background: color-mix(in srgb, var(--brand), transparent 82%); }
 .mention-menu small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-menu .muted { padding: 8px; font-size: 13px; }
+
+.memory-editor { min-height: 92px; resize: vertical; margin-top: 8px; }
+.memory-card.disabled { opacity: .62; }
+.memory-head { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
+.memory-head small { overflow-wrap: anywhere; }
+.memory-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

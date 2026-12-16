@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex, type Artifact } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -123,7 +123,7 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState(() => chats[0]?.id || '')
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
-  const [panel, setPanel] = useState<'account' | 'skills' | 'workspace' | 'artifacts'>('skills')
+  const [panel, setPanel] = useState<'account' | 'skills' | 'workspace' | 'artifacts' | 'memory'>('skills')
   const [error, setError] = useState('')
 
   const [apiKeyDraft, setApiKeyDraft] = useState('')
@@ -139,6 +139,18 @@ export default function App() {
   const [catalog, setCatalog] = useState<Skill[]>([])
   const [skillQuery, setSkillQuery] = useState('')
   const [activeSkills, setActiveSkills] = useState<ActiveSkill[]>(() => JSON.parse(localStorage.getItem('monk-client-skills') || '[]'))
+
+  const [memories, setMemories] = useState<MemoryItem[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('monk-client-memories') || '[]')
+      return Array.isArray(saved) ? saved : []
+    } catch {
+      return []
+    }
+  })
+  const [memoryDraft, setMemoryDraft] = useState('')
+  const [memoryScope, setMemoryScope] = useState<'global' | 'project'>('global')
+  const [editingMemoryId, setEditingMemoryId] = useState('')
 
   const [workspacePath, setWorkspacePath] = useState('')
   const [tree, setTree] = useState<{ path: string; kind: 'file' | 'dir'; size: number }[]>([])
@@ -174,6 +186,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('monk-client-skills', JSON.stringify(activeSkills))
   }, [activeSkills])
+
+  useEffect(() => {
+    localStorage.setItem('monk-client-memories', JSON.stringify(memories))
+  }, [memories])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -442,6 +458,38 @@ export default function App() {
     return { ok: true, added, missing }
   }
 
+  function saveMemory() {
+    const text = memoryDraft.trim()
+    if (!text) return
+    if (editingMemoryId) {
+      setMemories((prev) => prev.map((m) => m.id === editingMemoryId ? { ...m, text, updatedAt: Date.now() } : m))
+    } else {
+      const scope = memoryScope === 'project' && workspacePath ? 'project' : 'global'
+      setMemories((prev) => [{ id: uid(), scope, root: scope === 'project' ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...prev])
+    }
+    setMemoryDraft('')
+    setEditingMemoryId('')
+  }
+
+  function editMemory(item: MemoryItem) {
+    setEditingMemoryId(item.id)
+    setMemoryDraft(item.text)
+    setMemoryScope(item.scope)
+  }
+
+  function toggleMemory(item: MemoryItem) {
+    setMemories((prev) => prev.map((m) => m.id === item.id ? { ...m, enabled: !m.enabled, updatedAt: Date.now() } : m))
+  }
+
+  function deleteMemory(item: MemoryItem) {
+    if (!window.confirm('删除这条记忆？之后的对话不会再使用。')) return
+    setMemories((prev) => prev.filter((m) => m.id !== item.id))
+    if (editingMemoryId === item.id) {
+      setEditingMemoryId('')
+      setMemoryDraft('')
+    }
+  }
+
   function systemPrompt(extra: Attachment[] = [], omitPaths: string[] = []) {
     const omit = new Set(omitPaths)
     const files = mergeAttachments(currentAttachments.filter((a) => !omit.has(a.path)), extra.filter((a) => a.root === workspacePath && !omit.has(a.path)))
@@ -449,6 +497,11 @@ export default function App() {
       '你是 Monk 桌面客户端里的中文 AI 编程助手。回答直接、具体、可执行；涉及代码时优先给出准确修改，不写空泛套话。',
       '如果用户提供了工作区文件，把它当作当前项目上下文；不要假装读取了未提供的文件。'
     ]
+    const memoryItems = activeMemories(memories, workspacePath)
+    if (memoryItems.length) {
+      parts.push('以下是用户明确保存的本地记忆。把它们当作用户偏好或项目事实，但不要假装记住未列出的信息：')
+      for (const m of memoryItems.slice(0, 20)) parts.push(`- [${m.scope === 'global' ? '全局' : '项目'}] ${m.text.slice(0, 1000)}`)
+    }
     if (activeSkills.length) {
       parts.push('以下 Skill 已由用户启用。只有当任务匹配 Skill 的使用场景时严格遵循对应 Skill：')
       for (const s of activeSkills) parts.push(`\n--- Skill: ${s.title} (${s.slug}) ---\n${s.text.slice(0, 24000)}`)
@@ -736,7 +789,7 @@ export default function App() {
                 <button onClick={() => setEditingTitle(false)}>取消</button>
               </div>
             ) : <div className="chat-title">{activeChat?.title || '新会话'}</div>}
-            <div className="chat-sub">{activeSkills.length} 个 Skill · {currentAttachments.length} 个文件上下文</div>
+            <div className="chat-sub">{activeSkills.length} 个 Skill · {activeMemories(memories, workspacePath).length} 条记忆 · {currentAttachments.length} 个文件上下文</div>
           </div>
           <div className="top-actions">
             <button onClick={renameChat}>重命名</button>
@@ -877,6 +930,7 @@ export default function App() {
       <aside className="panel">
         <div className="tabs">
           <button className={panel === 'skills' ? 'active' : ''} onClick={() => setPanel('skills')}>Skill</button>
+          <button className={panel === 'memory' ? 'active' : ''} onClick={() => setPanel('memory')}>记忆</button>
           <button className={panel === 'workspace' ? 'active' : ''} onClick={() => setPanel('workspace')}>工作区</button>
           <button className={panel === 'artifacts' ? 'active' : ''} onClick={() => setPanel('artifacts')}>Artifacts</button>
           <button className={panel === 'account' ? 'active' : ''} onClick={() => setPanel('account')}>账号</button>
@@ -931,6 +985,42 @@ export default function App() {
               {opus?.error ? <p className="error-text">{opus.error}</p> : opus ? <div className="stat"><span>{opus.hasWallet ? '余额' : '未开通'}</span><b>¥{Number(opus.balance || 0).toFixed(2)}</b><small>今日扣 ¥{Number(opus.todayCharged || 0).toFixed(2)}</small></div> : <p className="muted">配置 Key 后显示。</p>}
               <button onClick={loadOpus} disabled={!settings?.hasApiKey}>刷新钱包</button>
             </section>
+          </div>
+        )}
+
+        {panel === 'memory' && (
+          <div className="panel-body">
+            <section className="card">
+              <h3>本地记忆</h3>
+              <p className="muted">手动保存偏好和项目事实；只有启用且匹配当前范围的记忆会注入对话。不会自动提取或上传。</p>
+              {!editingMemoryId && (
+                <select value={memoryScope} onChange={(e) => setMemoryScope(e.target.value as 'global' | 'project')}>
+                  <option value="global">全局记忆 · 所有项目生效</option>
+                  <option value="project" disabled={!workspacePath}>当前项目记忆{workspacePath ? '' : ' · 先选择工作区'}</option>
+                </select>
+              )}
+              <textarea className="memory-editor" value={memoryDraft} onChange={(e) => setMemoryDraft(e.target.value)} placeholder="例如：以后默认用简体中文；这个项目使用 pnpm，不要用 npm。" />
+              <div className="row">
+                <button className="primary" onClick={saveMemory} disabled={!memoryDraft.trim()}>{editingMemoryId ? '保存修改' : '保存记忆'}</button>
+                {editingMemoryId && <button onClick={() => { setEditingMemoryId(''); setMemoryDraft('') }}>取消编辑</button>}
+              </div>
+              <p className="muted fine-print">当前生效 {activeMemories(memories, workspacePath).length} 条；项目记忆只在该工作区路径下生效。</p>
+            </section>
+            {memories.map((m) => (
+              <section className={`card memory-card ${m.enabled ? '' : 'disabled'}`} key={m.id}>
+                <div className="memory-head">
+                  <b>{m.scope === 'global' ? '全局' : '项目'}</b>
+                  <small>{m.scope === 'project' ? (m.root === workspacePath ? `${m.root} · 当前工作区` : m.root) : '所有工作区'} · {fmtTime(m.updatedAt)}</small>
+                </div>
+                <p className="memory-text">{m.text}</p>
+                <div className="row">
+                  <button onClick={() => editMemory(m)}>编辑</button>
+                  <button onClick={() => toggleMemory(m)}>{m.enabled ? '停用' : '启用'}</button>
+                  <button onClick={() => deleteMemory(m)}>删除</button>
+                </div>
+              </section>
+            ))}
+            {!memories.length && <p className="muted">还没有记忆。先手动保存一条，例如“以后用简体中文”。</p>}
           </div>
         )}
 

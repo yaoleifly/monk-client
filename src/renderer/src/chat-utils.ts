@@ -187,6 +187,13 @@ export function mergeAttachments<T extends { root: string; path: string }>(curre
   return [...current.map((a) => fresh.find((f) => same(a, f)) || a), ...fresh.filter((f) => !current.some((a) => same(a, f)))]
 }
 
+
+export type MemoryItem = { id: string; scope: 'global' | 'project'; root: string; text: string; enabled: boolean; updatedAt: number }
+
+export function activeMemories<T extends MemoryItem>(memories: T[], workspacePath: string) {
+  return memories.filter((m) => m.enabled && m.text.trim() && (m.scope === 'global' || (m.scope === 'project' && m.root === workspacePath)))
+}
+
 export type PreviewKind = 'html' | 'svg'
 
 export function previewKind(a: { language: string; filename: string; content: string }): PreviewKind | null {

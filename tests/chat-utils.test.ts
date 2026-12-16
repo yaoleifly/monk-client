@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -171,4 +171,16 @@ test('quoted file mentions stop before following prose', () => {
   assert.deepEqual(mentionRefs('看 "@src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
   assert.deepEqual(mentionRefs('看 “@src/new.ts”继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
   assert.deepEqual(mentionRefs('看 @"src/new.ts"继续说明', []), { listed: [], unlisted: ['src/new.ts'] })
+})
+
+test('memory injection includes enabled global and current project memories only', () => {
+  const memories = [
+    { id: 'g', scope: 'global' as const, root: '', text: '用简体中文', enabled: true, updatedAt: 1 },
+    { id: 'p', scope: 'project' as const, root: '/a', text: '用 pnpm', enabled: true, updatedAt: 1 },
+    { id: 'off', scope: 'global' as const, root: '', text: '停用', enabled: false, updatedAt: 1 },
+    { id: 'other', scope: 'project' as const, root: '/b', text: '别的项目', enabled: true, updatedAt: 1 },
+    { id: 'empty', scope: 'global' as const, root: '', text: '  ', enabled: true, updatedAt: 1 }
+  ]
+  assert.deepEqual(activeMemories(memories, '/a').map((m) => m.id), ['g', 'p'])
+  assert.deepEqual(activeMemories(memories, '').map((m) => m.id), ['g'])
 })
