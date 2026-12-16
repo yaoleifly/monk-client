@@ -188,6 +188,30 @@ export function mergeAttachments<T extends { root: string; path: string }>(curre
 }
 
 
+
+export function sortThreads<T extends { pinned?: boolean; updatedAt: number }>(threads: T[]) {
+  return [...threads].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
+}
+
+export function chatToMarkdown(chat: { title: string; model: string; updatedAt: number; messages: { role: 'user' | 'assistant'; content: string; at: number; usage?: any }[] }) {
+  const lines = [
+    `# ${chat.title || '新会话'}`,
+    '',
+    `- 模型：${chat.model}`,
+    `- 更新时间：${new Date(chat.updatedAt).toISOString()}`,
+    ''
+  ]
+  for (const m of chat.messages) {
+    lines.push(`## ${m.role === 'user' ? '你' : 'Monk'} · ${new Date(m.at).toISOString()}`, '', m.content || '_（空消息）_')
+    if (m.usage) {
+      const total = m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)
+      lines.push('', `> tokens: ${total}（in ${m.usage.prompt_tokens || 0} / out ${m.usage.completion_tokens || 0}）`)
+    }
+    lines.push('')
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
 export type MemoryItem = { id: string; scope: 'global' | 'project'; root: string; text: string; enabled: boolean; updatedAt: number }
 
 export function activeMemories<T extends MemoryItem>(memories: T[], workspacePath: string) {

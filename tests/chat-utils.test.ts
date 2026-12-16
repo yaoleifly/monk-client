@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -183,4 +183,30 @@ test('memory injection includes enabled global and current project memories only
   ]
   assert.deepEqual(activeMemories(memories, '/a').map((m) => m.id), ['g', 'p'])
   assert.deepEqual(activeMemories(memories, '').map((m) => m.id), ['g'])
+})
+
+test('thread sorting keeps pinned threads first and recent threads before older ones', () => {
+  const threads = [
+    { id: 'old', updatedAt: 1 },
+    { id: 'pin', updatedAt: 1, pinned: true },
+    { id: 'new', updatedAt: 3 }
+  ]
+  assert.deepEqual(sortThreads(threads).map((t) => t.id), ['pin', 'new', 'old'])
+})
+
+test('chat markdown export contains title, metadata, messages and usage', () => {
+  const md = chatToMarkdown({
+    title: '测试会话',
+    model: 'monk-coding',
+    updatedAt: 0,
+    messages: [
+      { role: 'user' as const, content: '你好', at: 0 },
+      { role: 'assistant' as const, content: '回答', at: 1000, usage: { total_tokens: 9, prompt_tokens: 4, completion_tokens: 5 } }
+    ]
+  })
+  assert.match(md, /^# 测试会话\n/)
+  assert.match(md, /## 你 · 1970-01-01T00:00:00\.000Z\n\n你好/)
+  assert.match(md, /## Monk · 1970-01-01T00:00:01\.000Z\n\n回答/)
+  assert.match(md, /> tokens: 9（in 4 \/ out 5）/)
+  assert.ok(md.endsWith('\n'))
 })

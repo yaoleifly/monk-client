@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
-type Chat = { id: string; title: string; model: string; messages: Message[]; updatedAt: number }
+type Chat = { id: string; title: string; model: string; messages: Message[]; updatedAt: number; pinned?: boolean }
 type Settings = { hasApiKey: boolean; apiKeyMasked: string; email: string; workspacePath: string; loggedIn: boolean }
 type Skill = { slug: string; title: string; summary: string; category: string; installs: number; priceCny: number; files: number }
 type ActiveSkill = { slug: string; title: string; text: string }
@@ -671,6 +671,22 @@ export default function App() {
     setEditingTitle(false)
   }
 
+  function togglePinChat() {
+    if (!activeChat) return
+    setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, pinned: !c.pinned } : c))
+  }
+
+  function exportChatMarkdown() {
+    if (!activeChat) return
+    const blob = new Blob([chatToMarkdown(activeChat)], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${(activeChat.title || '新会话').replace(/[\/:*?"<>|]/g, '-').slice(0, 60) || 'monk-chat'}.md`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
   function deleteChat() {
     if (!activeChat || streamingHere) return
     if (!window.confirm(`删除会话「${activeChat.title || '新会话'}」？本地消息记录会一起删除。`)) return
@@ -689,10 +705,10 @@ export default function App() {
     setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, messages: c.messages.filter((m) => m.id !== id), updatedAt: Date.now() } : c))
   }
 
-  const filteredChats = chats.filter((chat) => {
+  const filteredChats = sortThreads(chats.filter((chat) => {
     const q = chatQuery.trim().toLowerCase()
     return !q || `${chat.title} ${chat.messages.map((m) => m.content).join(' ')}`.toLowerCase().includes(q)
-  })
+  }))
 
   const filteredSkills = catalog.filter((s) => {
     const q = skillQuery.trim().toLowerCase()
@@ -761,7 +777,7 @@ export default function App() {
           {filteredChats.map((chat) => (
             <button key={chat.id} className={`chat-item ${chat.id === activeChat?.id ? 'active' : ''}`} onClick={() => setActiveChatId(chat.id)}>
               <span>{chat.title || '新会话'}</span>
-              <small>{fmtTime(chat.updatedAt)}</small>
+              <small>{chat.pinned ? '置顶 · ' : ''}{fmtTime(chat.updatedAt)}</small>
             </button>
           ))}
         </div>
@@ -793,6 +809,8 @@ export default function App() {
           </div>
           <div className="top-actions">
             <button onClick={renameChat}>重命名</button>
+            <button onClick={togglePinChat}>{activeChat?.pinned ? '取消置顶' : '置顶'}</button>
+            <button onClick={exportChatMarkdown} disabled={!activeChat?.messages.length}>导出</button>
             <button onClick={deleteChat} disabled={streamingHere}>删除会话</button>
             <button onClick={regenerate} disabled={streaming || !activeChat?.messages.some((m) => m.role === 'user')}>重新生成</button>
             <select value={activeChat?.model || 'monk-coding'} onChange={(e) => activeChat && setChats((prev) => prev.map((c) => c.id === activeChat.id ? { ...c, model: e.target.value } : c))}>
