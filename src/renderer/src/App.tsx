@@ -756,7 +756,7 @@ export default function App() {
     ...tree.filter((x) => x.kind === 'dir').map((x) => `${x.path}/`),
     ...tree.filter((x) => x.kind === 'file').map((x) => x.path)
   ], mention.query) : []
-  const artifacts = extractArtifacts(activeChat?.messages || [])
+  const artifacts = extractArtifacts(activeChat?.messages || [], { includeUnclosed: !streamingHere })
 
   async function copyArtifact(a: Artifact) {
     await navigator.clipboard.writeText(a.content)

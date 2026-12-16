@@ -249,3 +249,19 @@ test('folder file selection deprioritizes oversized regular files', () => {
   ]
   assert.deepEqual(selectFolderFiles(files, 'src', 2, 24000).selected.map((f) => f.path), ['src/feature/a.ts', 'src/feature/b.ts'])
 })
+
+test('finished chats can export an unclosed fence without exposing partial streaming artifacts', () => {
+  const messages = [{ id: 'a', role: 'assistant' as const, content: '```html\n<div>done</div>' }]
+  assert.equal(extractArtifacts(messages).length, 0)
+  const finished = extractArtifacts(messages, { includeUnclosed: true })
+  assert.equal(finished.length, 1)
+  assert.equal(finished[0].content, '<div>done</div>\n')
+})
+
+test('finished chats can export an unclosed fence without exposing partial streaming artifacts', () => {
+  const messages = [{ id: 'a', role: 'assistant' as const, content: '```html\n<div>done</div>' }]
+  assert.equal(extractArtifacts(messages).length, 0)
+  const finished = extractArtifacts(messages, { includeUnclosed: true })
+  assert.equal(finished.length, 1)
+  assert.equal(finished[0].content, '<div>done</div>\n')
+})

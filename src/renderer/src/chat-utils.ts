@@ -24,7 +24,7 @@ export function attachmentsForWorkspace<T extends { root: string }>(attachments:
   return root ? attachments.filter((a) => a.root === root) : []
 }
 
-export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artifact[] {
+export function extractArtifacts<T extends HistoryMessage>(messages: T[], options: { includeUnclosed?: boolean } = {}): Artifact[] {
   const out: Artifact[] = []
   const ext: Record<string, string> = { javascript: 'js', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', shell: 'sh', bash: 'sh', html: 'html', css: 'css', json: 'json', markdown: 'md', md: 'md', yaml: 'yaml', yml: 'yml' }
   for (const m of messages) {
@@ -70,6 +70,7 @@ export function extractArtifacts<T extends HistoryMessage>(messages: T[]): Artif
         buf.push(line.slice(stripped))
       }
     }
+    if (open && options.includeUnclosed) close()
   }
   return out
 }
