@@ -10,7 +10,7 @@
 | 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息、上下文用量指示、Cmd/Ctrl+F 线程内搜索、Enter 发送、定时发送消息 | Markdown、复制/删除、编辑重发、代码块复制、上下文估算、停止/重新生成、usage、请求隔离与失败恢复、线程内查找（高亮 + 跳转，Unicode 安全）、Enter 发送（中文输入法安全）、Cmd/Ctrl+N | 缺 LaTeX、语法高亮；上下文上限仍是估算；快捷键不可自定义 |
 | 工具 | Auto/Manual/All/None 工具选择，文件、shell、web search | 尚无真正 tool loop | 核心大差距 |
 | 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、`@file` 补全与手打路径自动附加、artifact 可写入 | 缺 `@folder`、自动上下文索引、diff 审批、undo、shell |
-| Memory | memory-first，跨会话记忆，设置页可配置 | 无 | 核心大差距 |
+| Memory | memory-first，跨会话记忆，设置页可配置；v0.4.2384 可用 MCP server 作为 memory source | 手动本地记忆面板：全局/项目、增删改、停用、按 workspace 注入 | 已补基础可控能力；缺语义检索、自动候选、MCP memory source |
 | Skills | 自定义 prompt/workflow 扩展 | 已接 Monk Skill 目录并注入 | 有 Monk 生态优势，缺本地自定义 Skill 管理 |
 | MCP | 第三方集成扩展 | 无 | 核心大差距 |
 | Artifacts | HTML/React/SVG 侧边预览、全屏、下载复制、Mermaid | 代码块提取、复制、下载、存 workspace、HTML/SVG 离线沙箱预览 + 全屏 | 缺 React、Mermaid、版本历史 |
@@ -78,6 +78,18 @@
 - `npm run test:chat` 25 项通过（新增 4 项：查找按原文偏移、`@` 引用区分已列出/未列出/普通 @ 词、刷新附件替换旧内容、HTML/SVG 预览文档）。
 - `npm run typecheck`、`npm run build` 通过。
 - 未做 UI 驱动录屏：本会话没有明确 UI 测试授权，也没有 QA Key；Electron 二进制下载被网络策略拦截，预览协议未在运行时冒烟。
+
+## 2026-12-16 公开来源复核
+
+- Alma Features 总览确认 Memory System 会跨会话记住重要信息，并用语义 embedding 自动检索；v0.4.2384 进一步允许把 memory source 切到已连接 MCP server。本轮 Monk 不做隐形自动记忆，先实现更透明的本地手动记忆：用户显式保存、可编辑/停用/删除，全局与当前项目隔离注入。差异化和小白价值：用户能明确知道模型为什么“记得”，不会悄悄留下不可见记忆；后续再补候选记忆确认和语义检索。https://alma.now/docs/features/ 、https://github.com/yetone/alma-releases/releases/tag/v0.4.2384
+- Alma Threads 文档确认会话按日期分组、搜索、Pin、导出 JSON/Markdown/PDF、归档/回收站。本轮补齐 Pin + 最近更新排序和单会话 Markdown 导出。Monk 的差异：导出内容包含 token usage，方便核对成本/上下文；仍缺日期分组、JSON/PDF、归档、回收站、文件夹。https://alma.now/docs/guide/threads
+- Alma v0.4.2768（2026-12-16）新增桌面/移动端 agent chat 定时发送，说明 Alma 正强化“等待 agent 时也能排队意图”的驾驶舱体验。Monk 尚无 agent runtime；这不适合用普通聊天硬抄，列入 Phase 7 monk-pi/harness 驾驶舱统一设计。https://github.com/yetone/alma-releases/releases/tag/v0.4.2768
+
+### 本轮验证（2026-12-16）
+
+- `npm run test:chat` 32 项通过（新增记忆范围过滤、置顶排序、Markdown 导出 3 项）。
+- `npm run typecheck`、`npm run build` 通过。
+- 未做 UI 驱动录屏：本轮没有新的明确 UI 测试授权；未调用真实模型或 QA Key。
 
 ## 每次自动迭代必须回答
 
