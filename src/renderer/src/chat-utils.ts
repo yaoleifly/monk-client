@@ -212,6 +212,7 @@ function folderFileRank(path: string, size: number): [number, number, number, st
   else if (/^(package\.json|pnpm-workspace\.yaml|tsconfig|vite\.config|electron\.vite\.config|\.env\.example)/.test(name)) group = 1
   else if (/^(index|main|app)\./.test(name)) group = 2
   else if (/test|spec|fixture|mock/.test(lower)) group = 5
+  if (size > 12_000) group += 4
   return [group, path.split('/').length, size, path]
 }
 

@@ -966,7 +966,7 @@ export default function App() {
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pickMention(path)}
                 >
-                  <span>{path.split('/').pop()}</span>
+                  <span>{path.replace(/\/$/, '').split('/').pop()}</span>
                   <small>{path}{path.endsWith('/') ? ' · 文件夹' : ''}</small>
                 </button>
               )) : <div className="muted">没有匹配「{mention.query}」的文件或文件夹</div>}

@@ -230,7 +230,7 @@ test('folder file selection prefers orientation files within budget', () => {
   ]
   const result = selectFolderFiles(files, 'src', 3, 2500)
   assert.deepEqual(result.selected.map((f) => f.path), ['src/readme.md', 'src/package.json', 'src/index.ts'])
-  assert.deepEqual(result.skipped.map((f) => f.path), ['src/huge.ts', 'src/deep/a/b/c.ts', 'src/z.test.ts'])
+  assert.deepEqual(result.skipped.map((f) => f.path), ['src/deep/a/b/c.ts', 'src/z.test.ts', 'src/huge.ts'])
   assert.equal(result.total, 6)
 })
 
@@ -239,4 +239,13 @@ test('memory candidates detect explicit remember and preference phrasing only', 
   assert.deepEqual(detectMemoryCandidates('以后都用简体中文回答'), ['以后都用简体中文回答'])
   assert.deepEqual(detectMemoryCandidates('这个项目部署在 Cloudflare，不要用 npm'), ['这个项目部署在 Cloudflare，不要用 npm'])
   assert.deepEqual(detectMemoryCandidates('帮我记住怎么修复这个 bug'), [])
+})
+
+test('folder file selection deprioritizes oversized regular files', () => {
+  const files = [
+    { path: 'src/huge.ts', size: 23000 },
+    { path: 'src/feature/a.ts', size: 1000 },
+    { path: 'src/feature/b.ts', size: 1000 }
+  ]
+  assert.deepEqual(selectFolderFiles(files, 'src', 2, 24000).selected.map((f) => f.path), ['src/feature/a.ts', 'src/feature/b.ts'])
 })
