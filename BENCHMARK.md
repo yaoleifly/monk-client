@@ -9,8 +9,8 @@
 | 入门 | 本地优先、快速配置 provider、Tool Model 单独配置 | API Key 校验、邮箱登录用途说明、中文示例草稿 | 首次真实配置与发送体验待授权 UI 验收 |
 | 聊天 | Markdown、代码高亮、LaTeX、复制、停止、重新生成、编辑/删除消息、上下文用量指示、Cmd/Ctrl+F 线程内搜索、Enter 发送、定时发送消息 | Markdown、复制/删除、编辑重发、代码块复制、上下文估算、停止/重新生成、usage、请求隔离与失败恢复、线程内查找（高亮 + 跳转，Unicode 安全）、Enter 发送（中文输入法安全）、Cmd/Ctrl+N | 缺 LaTeX、语法高亮；上下文上限仍是估算；快捷键不可自定义 |
 | 工具 | Auto/Manual/All/None 工具选择，文件、shell、web search | 尚无真正 tool loop | 核心大差距 |
-| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、`@file` 补全与手打路径自动附加、artifact 可写入 | 缺 `@folder`、自动上下文索引、diff 审批、undo、shell |
-| Memory | memory-first，跨会话记忆，设置页可配置；v0.4.2384 可用 MCP server 作为 memory source | 手动本地记忆面板：全局/项目、增删改、停用、按 workspace 注入 | 已补基础可控能力；缺语义检索、自动候选、MCP memory source |
+| 工作区 | 聊天绑定项目目录，AI 可读写文件 | 手动选目录、手动附文件（按工作区隔离、错误可见）、`@file`/`@folder` 补全与手打路径自动附加、folder 按 token 预算选文件、artifact 可写入 | 已补 folder 基础；缺自动上下文索引、diff 审批、undo、shell |
+| Memory | memory-first，跨会话记忆，设置页可配置；v0.4.2384 可用 MCP server 作为 memory source | 手动本地记忆面板：全局/项目、增删改、停用、按 workspace 注入；显式记忆候选需用户确认 | 已补基础可控能力；缺语义检索、语义/批量候选、MCP memory source |
 | Skills | 自定义 prompt/workflow 扩展 | 已接 Monk Skill 目录并注入 | 有 Monk 生态优势，缺本地自定义 Skill 管理 |
 | MCP | 第三方集成扩展 | 无 | 核心大差距 |
 | Artifacts | HTML/React/SVG 侧边预览、全屏、下载复制、Mermaid | 代码块提取、复制、下载、存 workspace、HTML/SVG 离线沙箱预览 + 全屏 | 缺 React、Mermaid、版本历史 |
@@ -22,8 +22,8 @@
 ## 近期待赶超点（优先级）
 
 1. **消息级操作**：复制/删除/编辑重发/代码块复制/线程内搜索已完成；剩 LaTeX、语法高亮。
-2. **真正 workspace copilot**：`@file` 已完成；剩 `@folder`、上下文索引、diff 审批、undo、命令确认执行。
-3. **Memory-first**：本地记忆面板 + 自动候选记忆，不做隐形记忆。
+2. **真正 workspace copilot**：`@file`/`@folder` 已完成；剩自动上下文索引、diff 审批、undo、命令确认执行。
+3. **Memory-first**：本地记忆面板 + 显式候选已完成；剩语义检索/批量候选，不做隐形记忆。
 4. **Artifacts 预览**：HTML/SVG 预览已完成；剩 Mermaid、React、版本历史。
 5. **Tool loop**：先内置文件/终端/web 工具，再接 MCP；所有危险动作显式确认。
 6. ** monk 特色差异化**：Skill 商店、订阅/Opus 用量、monk-pi/harness agent 驾驶舱，做成 Alma 没有的原生优势。
@@ -87,7 +87,7 @@
 
 ### 本轮验证（2026-12-16）
 
-- `npm run test:chat` 32 项通过（新增记忆范围过滤、置顶排序、Markdown 导出 3 项）。
+- `npm run test:chat` 35 项通过（覆盖记忆范围过滤、置顶排序、Markdown 导出、folder 引用与预算选择、记忆候选识别）。
 - `npm run typecheck`、`npm run build` 通过。
 - 未做 UI 驱动录屏：本轮没有新的明确 UI 测试授权；未调用真实模型或 QA Key。
 
