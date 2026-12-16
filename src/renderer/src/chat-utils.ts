@@ -182,6 +182,63 @@ function looksLikeFilePath(token: string) {
   return /^[\w.\-/\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
 }
 
+
+export function mentionFolderRefs(text: string, directories: string[]) {
+  const listed: string[] = []
+  const unlisted: string[] = []
+  const dirs = directories.map((d) => d.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
+  for (const match of text.matchAll(MENTION_PATTERN)) {
+    const token = match[1].replace(/^["'“‘]+/, '')
+    const hit = dirs.find((dir) => token === dir || token === `${dir}/` || (token.startsWith(dir) && token.length > dir.length && !/[\w./-]/.test(token[dir.length])))
+    if (hit) {
+      if (!listed.includes(hit)) listed.push(hit)
+      continue
+    }
+    const delimiterIndex = token.search(UNLISTED_DELIMITER)
+    const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '').replace(/\/+$/, '')
+    const explicitFolder = token.replace(TRAILING_PUNCT, '').endsWith('/') || (candidate.includes('/') && !/\.[A-Za-z0-9]{1,8}$/.test(candidate))
+    if (explicitFolder && candidate && !candidate.includes('..') && !candidate.startsWith('/') && !/^[a-z][\w+.-]*:/i.test(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
+  }
+  return { listed, unlisted: unlisted.filter((p) => !listed.includes(p)) }
+}
+
+export type WorkspaceFileEntry = { path: string; size: number }
+
+function folderFileRank(path: string, size: number): [number, number, number, string] {
+  const lower = path.toLowerCase()
+  const name = lower.split('/').pop() || lower
+  let group = 3
+  if (/^(readme|docs?|guide)/.test(name)) group = 0
+  else if (/^(package\.json|pnpm-workspace\.yaml|tsconfig|vite\.config|electron\.vite\.config|\.env\.example)/.test(name)) group = 1
+  else if (/^(index|main|app)\./.test(name)) group = 2
+  else if (/test|spec|fixture|mock/.test(lower)) group = 5
+  return [group, path.split('/').length, size, path]
+}
+
+export function selectFolderFiles(entries: WorkspaceFileEntry[], folder: string, maxFiles = 8, maxBytes = 24_000) {
+  const root = folder.replace(/^\/+|\/+$/g, '')
+  const prefix = `${root}/`
+  const files = entries
+    .filter((f) => f.path.startsWith(prefix))
+    .sort((a, b) => {
+      const aa = folderFileRank(a.path, a.size)
+      const bb = folderFileRank(b.path, b.size)
+      return aa[0] - bb[0] || aa[1] - bb[1] || aa[2] - bb[2] || String(aa[3]).localeCompare(String(bb[3]))
+    })
+  const selected: WorkspaceFileEntry[] = []
+  const skipped: WorkspaceFileEntry[] = []
+  let bytes = 0
+  for (const file of files) {
+    if (selected.length < maxFiles && bytes + file.size <= maxBytes) {
+      selected.push(file)
+      bytes += file.size
+    } else {
+      skipped.push(file)
+    }
+  }
+  return { selected, skipped, total: files.length, bytes }
+}
+
 export function mergeAttachments<T extends { root: string; path: string }>(current: T[], fresh: T[]) {
   const same = (a: T, b: T) => a.root === b.root && a.path === b.path
   return [...current.map((a) => fresh.find((f) => same(a, f)) || a), ...fresh.filter((f) => !current.some((a) => same(a, f)))]

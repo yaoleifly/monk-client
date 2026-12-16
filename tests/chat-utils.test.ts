@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -209,4 +209,27 @@ test('chat markdown export contains title, metadata, messages and usage', () => 
   assert.match(md, /## Monk · 1970-01-01T00:00:01\.000Z\n\n回答/)
   assert.match(md, /> tokens: 9（in 4 \/ out 5）/)
   assert.ok(md.endsWith('\n'))
+})
+
+test('folder mentions distinguish listed folders, unlisted folders and files', () => {
+  const dirs = ['src', 'src/components', 'docs（中文）']
+  const refs = mentionFolderRefs('看 @src/components，再看 @src/ 和 @docs（中文）。也看 @missing/dir/ @file.ts', dirs)
+  assert.deepEqual(refs.listed, ['src/components', 'src', 'docs（中文）'])
+  assert.deepEqual(refs.unlisted, ['missing/dir'])
+})
+
+test('folder file selection prefers orientation files within budget', () => {
+  const files = [
+    { path: 'src/z.test.ts', size: 100 },
+    { path: 'src/readme.md', size: 1000 },
+    { path: 'src/package.json', size: 500 },
+    { path: 'src/index.ts', size: 1000 },
+    { path: 'src/deep/a/b/c.ts', size: 100 },
+    { path: 'src/huge.ts', size: 23000 },
+    { path: 'other/no.ts', size: 1 }
+  ]
+  const result = selectFolderFiles(files, 'src', 3, 2500)
+  assert.deepEqual(result.selected.map((f) => f.path), ['src/readme.md', 'src/package.json', 'src/index.ts'])
+  assert.deepEqual(result.skipped.map((f) => f.path), ['src/huge.ts', 'src/deep/a/b/c.ts', 'src/z.test.ts'])
+  assert.equal(result.total, 6)
 })

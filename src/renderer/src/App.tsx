@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -160,6 +160,7 @@ export default function App() {
   const [titleDraft, setTitleDraft] = useState('')
   const [attachingPath, setAttachingPath] = useState('')
   const [workspaceNotice, setWorkspaceNotice] = useState('')
+  const [contextNotice, setContextNotice] = useState('')
   const [editingMessageId, setEditingMessageId] = useState('')
   const [editDraft, setEditDraft] = useState('')
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null)
@@ -430,8 +431,11 @@ export default function App() {
   async function attachMentioned(text: string) {
     const root = workspacePath
     if (!root) return { ok: true, added: [] as Attachment[], missing: [] as string[] }
-    const refs = mentionRefs(text, tree.filter((x) => x.kind === 'file').map((x) => x.path))
+    const fileRows = tree.filter((x) => x.kind === 'file')
+    const refs = mentionRefs(text, fileRows.map((x) => x.path))
+    const folderRefs = mentionFolderRefs(text, tree.filter((x) => x.kind === 'dir').map((x) => x.path))
     const added: Attachment[] = []
+    const notes: string[] = []
     for (const path of refs.listed) {
       try {
         const file = await window.monk.readWorkspaceFile(path)
@@ -440,6 +444,22 @@ export default function App() {
         setError(`无法读取 @${path}：${uiError(error)}。可以删掉这个引用或在「工作区」重新选择目录。`)
         return { ok: false, added: [] as Attachment[], missing: [] as string[] }
       }
+    }
+    for (const folder of folderRefs.listed) {
+      const selected = selectFolderFiles(fileRows, folder)
+      let attached = 0
+      let unreadable = 0
+      for (const row of selected.selected) {
+        try {
+          const file = await window.monk.readWorkspaceFile(row.path)
+          added.push({ root, path: row.path, text: file.text })
+          attached++
+        } catch {
+          unreadable++
+        }
+      }
+      const skipped = selected.skipped.length + unreadable
+      notes.push(`@${folder}/ 按预算附加 ${attached}/${selected.total} 个文件${skipped ? `，跳过 ${skipped} 个` : ''}`)
     }
     const missing: string[] = []
     for (const path of refs.unlisted) {
@@ -450,11 +470,13 @@ export default function App() {
         missing.push(path)
       }
     }
-    if (missing.length && !window.confirm(`工作区里找不到 ${missing.map((p) => `@${p}`).join('、')}，这些引用不会附加文件内容。仍然发送？`)) {
+    missing.push(...folderRefs.unlisted.map((p) => `${p}/`))
+    if (missing.length && !window.confirm(`工作区里找不到 ${missing.map((p) => `@${p}`).join('、')}，这些引用不会附加内容。仍然发送？`)) {
       return { ok: false, added: [] as Attachment[], missing: [] as string[] }
     }
     if (missing.length) setAttachments((prev) => prev.filter((a) => a.root !== root || !missing.includes(a.path)))
     if (added.length) setAttachments((prev) => mergeAttachments(prev, added))
+    setContextNotice(notes.join('；'))
     return { ok: true, added, missing }
   }
 
@@ -624,7 +646,7 @@ export default function App() {
     const result = applyMention(input, mention.start, el.selectionStart ?? input.length, path)
     setInput(result.text)
     setMention(null)
-    attachFile(path)
+    if (!path.endsWith('/')) attachFile(path)
     window.setTimeout(() => {
       el.focus()
       el.setSelectionRange(result.caret, result.caret)
@@ -718,7 +740,10 @@ export default function App() {
   const contextTokens = estimateTokens(systemPrompt()) + (activeChat?.messages || []).reduce((n, m) => n + estimateTokens(m.content), 0) + estimateTokens(input)
 
   const fileRows = tree.filter((x) => x.kind === 'file').slice(0, 240)
-  const mentionOptions = mention ? rankMentionFiles(tree.filter((x) => x.kind === 'file').map((x) => x.path), mention.query) : []
+  const mentionOptions = mention ? rankMentionFiles([
+    ...tree.filter((x) => x.kind === 'dir').map((x) => `${x.path}/`),
+    ...tree.filter((x) => x.kind === 'file').map((x) => x.path)
+  ], mention.query) : []
   const artifacts = extractArtifacts(activeChat?.messages || [])
 
   async function copyArtifact(a: Artifact) {
@@ -820,6 +845,7 @@ export default function App() {
         </header>
 
         {error && <div className="error">{error}</div>}
+        {contextNotice && <div className="generation-notice" role="status">{contextNotice}<button onClick={() => setContextNotice('')}>知道了</button></div>}
         {streaming && !streamingHere && (
           <div className="generation-notice" role="status">
             另一个会话正在生成，完成后可继续发送。
@@ -908,9 +934,9 @@ export default function App() {
 
         <div className="composer">
           {mention && (
-            <div className="mention-menu" role="listbox" aria-label="引用工作区文件">
+            <div className="mention-menu" role="listbox" aria-label="引用工作区文件或文件夹">
               {!workspacePath ? (
-                <button onMouseDown={(e) => e.preventDefault()} onClick={() => { setMention(null); setPanel('workspace') }}>先在「工作区」选择项目目录，才能用 @ 引用文件</button>
+                <button onMouseDown={(e) => e.preventDefault()} onClick={() => { setMention(null); setPanel('workspace') }}>先在「工作区」选择项目目录，才能用 @ 引用文件或文件夹</button>
               ) : mentionOptions.length ? mentionOptions.map((path, i) => (
                 <button
                   key={path}
@@ -921,9 +947,9 @@ export default function App() {
                   onClick={() => pickMention(path)}
                 >
                   <span>{path.split('/').pop()}</span>
-                  <small>{path}</small>
+                  <small>{path}{path.endsWith('/') ? ' · 文件夹' : ''}</small>
                 </button>
-              )) : <div className="muted">没有匹配「{mention.query}」的文件</div>}
+              )) : <div className="muted">没有匹配「{mention.query}」的文件或文件夹</div>}
             </div>
           )}
           <textarea
@@ -935,7 +961,7 @@ export default function App() {
             }}
             onKeyDown={onComposerKeyDown}
             onBlur={() => setMention(null)}
-            placeholder={`输入任务，Enter 发送，Shift+Enter 换行。输入 @ 引用工作区文件，${MOD}+F 查找，${MOD}+N 新会话。`}
+            placeholder={`输入任务，Enter 发送，Shift+Enter 换行。输入 @ 引用工作区文件/文件夹，${MOD}+F 查找，${MOD}+N 新会话。`}
           />
           <button className="primary send" onClick={streamingHere ? stop : send} disabled={streaming && !streamingHere}>{streamingHere ? '停止' : '发送'}</button>
           <div className={`context-meter ${contextTokens > CONTEXT_WARN_TOKENS ? 'warn' : ''}`}>
