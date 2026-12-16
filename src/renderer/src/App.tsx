@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -150,6 +150,7 @@ export default function App() {
   })
   const [memoryDraft, setMemoryDraft] = useState('')
   const [memoryScope, setMemoryScope] = useState<'global' | 'project'>('global')
+  const [memoryCandidate, setMemoryCandidate] = useState('')
   const [editingMemoryId, setEditingMemoryId] = useState('')
 
   const [workspacePath, setWorkspacePath] = useState('')
@@ -512,6 +513,15 @@ export default function App() {
     }
   }
 
+  function saveMemoryCandidate(scope: 'global' | 'project') {
+    const text = memoryCandidate.trim()
+    if (!text) return
+    const project = scope === 'project' && workspacePath
+    setMemories((prev) => [{ id: uid(), scope: project ? 'project' : 'global', root: project ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...prev])
+    setMemoryCandidate('')
+    setContextNotice(`已保存${project ? '当前项目' : '全局'}记忆；可在「记忆」面板编辑或删除。`)
+  }
+
   function systemPrompt(extra: Attachment[] = [], omitPaths: string[] = []) {
     const omit = new Set(omitPaths)
     const files = mergeAttachments(currentAttachments.filter((a) => !omit.has(a.path)), extra.filter((a) => a.root === workspacePath && !omit.has(a.path)))
@@ -546,6 +556,8 @@ export default function App() {
     setInput('')
     setMention(null)
     const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
+    const candidate = detectMemoryCandidates(text)[0]
+    if (candidate) setMemoryCandidate(candidate)
     await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added, mentioned.missing)
   }
 
@@ -846,6 +858,14 @@ export default function App() {
 
         {error && <div className="error">{error}</div>}
         {contextNotice && <div className="generation-notice" role="status">{contextNotice}<button onClick={() => setContextNotice('')}>知道了</button></div>}
+        {memoryCandidate && (
+          <div className="generation-notice memory-candidate" role="status">
+            <span>发现可保存的记忆：{memoryCandidate}</span>
+            <button onClick={() => saveMemoryCandidate('global')}>存为全局</button>
+            <button onClick={() => saveMemoryCandidate('project')} disabled={!workspacePath}>存为项目</button>
+            <button onClick={() => setMemoryCandidate('')}>忽略</button>
+          </div>
+        )}
         {streaming && !streamingHere && (
           <div className="generation-notice" role="status">
             另一个会话正在生成，完成后可继续发送。

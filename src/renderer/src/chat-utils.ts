@@ -269,6 +269,19 @@ export function chatToMarkdown(chat: { title: string; model: string; updatedAt: 
   return `${lines.join('\n').trimEnd()}\n`
 }
 
+
+export function detectMemoryCandidates(text: string, limit = 2) {
+  const out: string[] = []
+  const push = (raw: string) => {
+    const text = raw.trim().replace(/[，。；！？,.;!?]+$/g, '').slice(0, 160)
+    if (text.length >= 4 && !/^(怎么|如何)/.test(text) && !out.includes(text)) out.push(text)
+  }
+  for (const match of text.matchAll(/(?:请|麻烦)?记住[，,：:\s]*([^。！？\n]{4,120})/g)) push(match[1])
+  for (const match of text.matchAll(/(?:^|[\s。！？；;])(以后[^。！？\n]{4,120})/g)) push(match[1])
+  for (const match of text.matchAll(/(?:^|[\s。！？；;])((?:这个项目|本项目)[^。！？\n]{4,120})/g)) push(match[1])
+  return out.slice(0, limit)
+}
+
 export type MemoryItem = { id: string; scope: 'global' | 'project'; root: string; text: string; enabled: boolean; updatedAt: number }
 
 export function activeMemories<T extends MemoryItem>(memories: T[], workspacePath: string) {

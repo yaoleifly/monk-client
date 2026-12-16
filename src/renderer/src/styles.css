@@ -442,3 +442,5 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 .memory-head { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
 .memory-head small { overflow-wrap: anywhere; }
 .memory-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.memory-candidate { align-items: flex-start; flex-wrap: wrap; }
+.memory-candidate span { flex: 1 1 280px; }

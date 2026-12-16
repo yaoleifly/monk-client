@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, chatToMarkdown, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -232,4 +232,11 @@ test('folder file selection prefers orientation files within budget', () => {
   assert.deepEqual(result.selected.map((f) => f.path), ['src/readme.md', 'src/package.json', 'src/index.ts'])
   assert.deepEqual(result.skipped.map((f) => f.path), ['src/huge.ts', 'src/deep/a/b/c.ts', 'src/z.test.ts'])
   assert.equal(result.total, 6)
+})
+
+test('memory candidates detect explicit remember and preference phrasing only', () => {
+  assert.deepEqual(detectMemoryCandidates('请记住这个项目用 pnpm，不要用 npm。然后修复测试'), ['这个项目用 pnpm，不要用 npm'])
+  assert.deepEqual(detectMemoryCandidates('以后都用简体中文回答'), ['以后都用简体中文回答'])
+  assert.deepEqual(detectMemoryCandidates('这个项目部署在 Cloudflare，不要用 npm'), ['这个项目部署在 Cloudflare，不要用 npm'])
+  assert.deepEqual(detectMemoryCandidates('帮我记住怎么修复这个 bug'), [])
 })
