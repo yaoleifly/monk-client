@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown, closeUnclosedFences, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -258,10 +258,21 @@ test('finished chats can export an unclosed fence without exposing partial strea
   assert.equal(finished[0].content, '<div>done</div>\n')
 })
 
-test('finished chats can export an unclosed fence without exposing partial streaming artifacts', () => {
-  const messages = [{ id: 'a', role: 'assistant' as const, content: '```html\n<div>done</div>' }]
-  assert.equal(extractArtifacts(messages).length, 0)
-  const finished = extractArtifacts(messages, { includeUnclosed: true })
-  assert.equal(finished.length, 1)
-  assert.equal(finished[0].content, '<div>done</div>\n')
+test('chat markdown export closes unfinished fences before later sections', () => {
+  const md = chatToMarkdown({
+    title: '导出',
+    model: 'monk',
+    updatedAt: 0,
+    messages: [
+      { role: 'assistant' as const, content: '```html\n<div>done</div>', at: 0, usage: { total_tokens: 1, prompt_tokens: 1, completion_tokens: 0 } },
+      { role: 'user' as const, content: '下一条', at: 1 }
+    ]
+  })
+  assert.match(md, /<div>done<\/div>\n```\n\n> tokens: 1/)
+  assert.match(md, /> tokens: 1（in 1 \/ out 0）\n\n## 你 · /)
+})
+
+test('closeUnclosedFences respects longer nested fences', () => {
+  assert.equal(closeUnclosedFences('````markdown\n```ts\nconst x = 1\n```'), '````markdown\n```ts\nconst x = 1\n```\n````')
+  assert.equal(closeUnclosedFences('```ts\nconst x = 1\n```'), '```ts\nconst x = 1\n```')
 })

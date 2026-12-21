@@ -252,6 +252,21 @@ export function sortThreads<T extends { pinned?: boolean; updatedAt: number }>(t
   return [...threads].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
 }
 
+export function closeUnclosedFences(text: string) {
+  let open = 0
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    if (!open) {
+      const start = line.match(/^( {0,3})(`{3,})[ \t]*([^`]*)$/)
+      if (start) open = start[2].length
+      continue
+    }
+    const end = line.match(/^ {0,3}(`{3,})[ \t]*$/)
+    if (end && end[1].length >= open) open = 0
+  }
+  return open ? `${text.replace(/\s+$/, '')}\n${'`'.repeat(open)}` : text
+}
+
 export function chatToMarkdown(chat: { title: string; model: string; updatedAt: number; messages: { role: 'user' | 'assistant'; content: string; at: number; usage?: any }[] }) {
   const lines = [
     `# ${chat.title || '新会话'}`,
@@ -261,7 +276,7 @@ export function chatToMarkdown(chat: { title: string; model: string; updatedAt: 
     ''
   ]
   for (const m of chat.messages) {
-    lines.push(`## ${m.role === 'user' ? '你' : 'Monk'} · ${new Date(m.at).toISOString()}`, '', m.content || '_（空消息）_')
+    lines.push(`## ${m.role === 'user' ? '你' : 'Monk'} · ${new Date(m.at).toISOString()}`, '', m.content ? closeUnclosedFences(m.content) : '_（空消息）_')
     if (m.usage) {
       const total = m.usage.total_tokens || Number(m.usage.prompt_tokens || 0) + Number(m.usage.completion_tokens || 0)
       lines.push('', `> tokens: ${total}（in ${m.usage.prompt_tokens || 0} / out ${m.usage.completion_tokens || 0}）`)
