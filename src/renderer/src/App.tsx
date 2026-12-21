@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, omitStaleAttachmentPaths, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, omitStaleAttachmentPaths, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -513,7 +513,7 @@ export default function App() {
     }
     const omit = omitStaleAttachmentPaths(missing, folderOmit, added)
     if (omit.length) setAttachments((prev) => prev.filter((a) => a.root !== root || !omit.includes(a.path)))
-    if (added.length) setAttachments((prev) => mergeAttachments(prev, added))
+    if (added.length) setAttachments((prev) => mergeAttachments(prev, preserveExplicitAttachmentSources(added, prev)))
     setContextNotice(notes.join('；'))
     return { ok: true, added, missing, omit }
   }

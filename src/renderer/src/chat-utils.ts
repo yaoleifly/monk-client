@@ -258,6 +258,16 @@ export function selectFolderFiles(entries: WorkspaceFileEntry[], folder: string,
 }
 
 
+
+export type AttachmentSource = 'manual' | 'mention' | 'folder'
+
+export function preserveExplicitAttachmentSources<T extends { root: string; path: string; source?: AttachmentSource }>(fresh: T[], current: { root: string; path: string; source?: AttachmentSource }[]) {
+  return fresh.map((item) => {
+    const existing = current.find((a) => a.root === item.root && a.path === item.path)
+    return item.source === 'folder' && existing?.source && existing.source !== 'folder' ? { ...item, source: existing.source } : item
+  })
+}
+
 export function omitStaleAttachmentPaths(missing: string[], folderOmit: string[], added: { path: string }[]) {
   const fresh = new Set(added.map((a) => a.path))
   return [...new Set([...missing, ...folderOmit.filter((path) => !fresh.has(path))])]
