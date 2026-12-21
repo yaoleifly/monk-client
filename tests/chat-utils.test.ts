@@ -340,3 +340,8 @@ test('folder omissions treat unreadable explicit files as stale', () => {
     ['src/locked.ts']
   )
 })
+
+test('folder mentions normalize leading dot slash', () => {
+  assert.deepEqual(mentionFolderRefs('看 @./src/tool', ['src/tool']).listed, ['src/tool'])
+  assert.deepEqual(mentionRefs('看 @./src/tool', [], { dirs: ['src', 'src/tool'] }).unlisted, [])
+})

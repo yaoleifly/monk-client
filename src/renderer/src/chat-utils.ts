@@ -204,7 +204,7 @@ export function mentionFolderRefs(text: string, directories: string[]) {
   const unlisted: string[] = []
   const dirs = directories.map((d) => d.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
   for (const match of text.matchAll(MENTION_PATTERN)) {
-    const token = match[1].replace(/^["'“‘]+/, '')
+    const token = match[1].replace(/^["'“‘]+/, '').replace(/^(?:\.\/)+/, '')
     const hit = dirs.find((dir) => {
       if (token === dir || token === `${dir}/`) return true
       if (!token.startsWith(dir) || token.length <= dir.length) return false
