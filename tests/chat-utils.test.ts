@@ -291,10 +291,10 @@ test('folder mentions do not swallow Chinese filenames after a slash', () => {
 })
 
 test('extensionless workspace file mentions use directories and cached paths as hints', () => {
-  assert.deepEqual(mentionRefs('看 @src/README', [], ['src']).unlisted, ['src/README'])
-  assert.deepEqual(mentionRefs('看 @src/README', [], ['src/README']).unlisted, ['src/README'])
-  assert.deepEqual(mentionRefs('看 @types/node', [], []).unlisted, [])
-  assert.deepEqual(mentionRefs('看 @src/，继续', [], ['src']).unlisted, [])
+  assert.deepEqual(mentionRefs('看 @src/README', [], { dirs: ['src'] }).unlisted, ['src/README'])
+  assert.deepEqual(mentionRefs('看 @src/README', [], { files: ['src/README'] }).unlisted, ['src/README'])
+  assert.deepEqual(mentionRefs('看 @types/node', [], {}).unlisted, [])
+  assert.deepEqual(mentionRefs('看 @src/，继续', [], { dirs: ['src'] }).unlisted, [])
 })
 
 test('folder omissions never drop files freshly attached by another reference', () => {
@@ -312,4 +312,9 @@ test('folder refreshes preserve manual and direct mention attachment provenance'
     { root: '/a', path: 'src/b.ts', source: 'folder' as const }
   ]
   assert.deepEqual(preserveExplicitAttachmentSources(fresh, current).map((x) => x.source), ['manual', 'folder'])
+})
+
+test('existing folders are not treated as missing files', () => {
+  assert.deepEqual(mentionRefs('看 @src/components', [], { dirs: ['src', 'src/components'] }).unlisted, [])
+  assert.deepEqual(mentionRefs('看 @README', [], { files: ['README'] }).unlisted, ['README'])
 })

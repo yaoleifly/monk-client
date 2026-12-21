@@ -450,10 +450,10 @@ export default function App() {
       }
     }
     const fileRows = scanRows.filter((x) => x.kind === 'file')
-    const refs = mentionRefs(text, fileRows.map((x) => x.path), [
-      ...scanRows.filter((x) => x.kind === 'dir').map((x) => x.path),
-      ...attachments.filter((a) => a.root === root).map((a) => a.path)
-    ])
+    const refs = mentionRefs(text, fileRows.map((x) => x.path), {
+      dirs: scanRows.filter((x) => x.kind === 'dir').map((x) => x.path),
+      files: attachments.filter((a) => a.root === root).map((a) => a.path)
+    })
     const folderRefs = mentionFolderRefs(text, scanRows.filter((x) => x.kind === 'dir').map((x) => x.path))
     const added: Attachment[] = []
     const notes: string[] = []

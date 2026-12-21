@@ -159,7 +159,9 @@ const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 const MENTION_PATTERN = /(?<=^|[\s、，。；：！？（【《「『"“‘'])@([^\s@]+)/g
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
-export function mentionRefs(text: string, paths: string[], workspaceHints: string[] = []) {
+export type WorkspaceMentionHints = { dirs?: string[]; files?: string[] }
+
+export function mentionRefs(text: string, paths: string[], workspaceHints: WorkspaceMentionHints = {}) {
   const listed: string[] = []
   const unlisted: string[] = []
   for (const match of text.matchAll(MENTION_PATTERN)) {
@@ -185,11 +187,15 @@ function looksLikeFilePath(token: string) {
 
 
 
-function looksLikeWorkspacePath(token: string, hints: string[]) {
-  if (!token || !token.includes('/') || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
-  return hints.some((raw) => {
-    const hint = raw.replace(/^\/+|\/+$/g, '')
-    return !!hint && (token === hint || token.startsWith(`${hint}/`))
+function looksLikeWorkspacePath(token: string, hints: WorkspaceMentionHints) {
+  if (!token || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
+  const clean = (raw: string) => raw.replace(/^\/+|\/+$/g, '')
+  const dirs = (hints.dirs || []).map(clean).filter(Boolean)
+  if (dirs.some((hint) => hint === token)) return false
+  if ((hints.files || []).some((raw) => clean(raw) === token)) return true
+  if (!token.includes('/')) return false
+  return dirs.some((hint) => {
+    return token.startsWith(`${hint}/`)
   })
 }
 
