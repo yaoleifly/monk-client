@@ -57,6 +57,32 @@ function uiError(error: unknown) {
   }
 }
 
+
+const HLJS_LANGUAGE_ALIASES: Record<string, string> = {
+  'c++': 'cpp',
+  'c#': 'csharp',
+  'objective-c': 'objectivec',
+  sh: 'bash',
+  shell: 'bash',
+  yml: 'yaml',
+  md: 'markdown'
+}
+
+function highlightCodeBlock(block: HTMLElement, explicitLanguage = '') {
+  const classLanguage = [...block.classList].find((name) => name.startsWith('language-'))?.slice('language-'.length) || ''
+  const requested = (explicitLanguage || classLanguage).toLowerCase()
+  const normalized = HLJS_LANGUAGE_ALIASES[requested] || requested
+  const language = normalized && hljs.getLanguage(normalized) ? normalized : ''
+  const source = block.innerText ?? block.textContent ?? ''
+  const result = language
+    ? hljs.highlight(source, { language })
+    : requested
+      ? hljs.highlight(source, { language: 'plaintext' })
+      : hljs.highlightAuto(source)
+  block.innerHTML = result.value
+  block.className = `hljs${language ? ` language-${language}` : ''}`
+}
+
 function Markdown({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const trustedCopyButtons = useRef(new WeakSet<HTMLButtonElement>())
@@ -66,7 +92,7 @@ function Markdown({ text }: { text: string }) {
   }, [text])
   useEffect(() => {
     ref.current?.querySelectorAll('pre').forEach((pre) => {
-      pre.querySelectorAll('code').forEach((block) => hljs.highlightElement(block as HTMLElement))
+      pre.querySelectorAll('code').forEach((block) => highlightCodeBlock(block as HTMLElement))
       pre.querySelectorAll('.code-copy').forEach((el) => el.remove())
       const button = document.createElement('button')
       button.type = 'button'
@@ -99,8 +125,7 @@ function ArtifactCode({ content, language }: { content: string; language: string
     if (!el) return
     el.textContent = content
     el.className = hljs.getLanguage(language) ? `language-${language}` : ''
-    el.removeAttribute('data-highlighted')
-    hljs.highlightElement(el)
+    highlightCodeBlock(el, language)
   }, [content, language])
   return <pre className="artifact-code"><code ref={ref} /></pre>
 }
