@@ -276,3 +276,12 @@ test('closeUnclosedFences respects longer nested fences', () => {
   assert.equal(closeUnclosedFences('````markdown\n```ts\nconst x = 1\n```'), '````markdown\n```ts\nconst x = 1\n```\n````')
   assert.equal(closeUnclosedFences('```ts\nconst x = 1\n```'), '```ts\nconst x = 1\n```')
 })
+
+test('folder mentions do not mistake files or scoped packages for folders', () => {
+  assert.deepEqual(mentionFolderRefs('请看 @src/README 和 @types/node 的用法', ['src']), { listed: [], unlisted: [] })
+})
+
+test('folder mentions survive a trailing slash before punctuation and prose', () => {
+  assert.deepEqual(mentionFolderRefs('看 @src/，继续', ['src']).listed, ['src'])
+  assert.deepEqual(mentionFolderRefs('看 @missing/dir/，继续', ['src']).unlisted, ['missing/dir'])
+})

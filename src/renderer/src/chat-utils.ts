@@ -190,14 +190,21 @@ export function mentionFolderRefs(text: string, directories: string[]) {
   const dirs = directories.map((d) => d.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
   for (const match of text.matchAll(MENTION_PATTERN)) {
     const token = match[1].replace(/^["'“‘]+/, '')
-    const hit = dirs.find((dir) => token === dir || token === `${dir}/` || (token.startsWith(dir) && token.length > dir.length && !/[\w./-]/.test(token[dir.length])))
+    const hit = dirs.find((dir) => {
+      if (token === dir || token === `${dir}/`) return true
+      if (!token.startsWith(dir) || token.length <= dir.length) return false
+      let rest = token.slice(dir.length)
+      if (rest.startsWith('/')) rest = rest.slice(1)
+      return !!rest && !/[\w./-]/.test(rest[0])
+    })
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
       continue
     }
     const delimiterIndex = token.search(UNLISTED_DELIMITER)
-    const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '').replace(/\/+$/, '')
-    const explicitFolder = token.replace(TRAILING_PUNCT, '').endsWith('/') || (candidate.includes('/') && !/\.[A-Za-z0-9]{1,8}$/.test(candidate))
+    const rawCandidate = delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token
+    const candidate = rawCandidate.replace(TRAILING_PUNCT, '').replace(/^\.\//, '').replace(/\/+$/, '')
+    const explicitFolder = rawCandidate.replace(TRAILING_PUNCT, '').endsWith('/')
     if (explicitFolder && candidate && !candidate.includes('..') && !candidate.startsWith('/') && !/^[a-z][\w+.-]*:/i.test(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
   return { listed, unlisted: unlisted.filter((p) => !listed.includes(p)) }
