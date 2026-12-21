@@ -9,7 +9,7 @@ type Chat = { id: string; title: string; model: string; messages: Message[]; upd
 type Settings = { hasApiKey: boolean; apiKeyMasked: string; email: string; workspacePath: string; loggedIn: boolean }
 type Skill = { slug: string; title: string; summary: string; category: string; installs: number; priceCny: number; files: number }
 type ActiveSkill = { slug: string; title: string; text: string }
-type Attachment = { root: string; path: string; text: string }
+type Attachment = { root: string; path: string; text: string; source?: 'manual' | 'mention' | 'folder' }
 
 const MODELS = [
   { id: 'monk-coding', name: 'Monk Coding', hint: '写代码 / 工作区' },
@@ -426,7 +426,7 @@ export default function App() {
     setWorkspaceNotice('')
     try {
       const file = await window.monk.readWorkspaceFile(path)
-      setAttachments((prev) => prev.some((a) => a.root === root && a.path === path) ? prev : [...prev, { root, path, text: file.text }])
+      setAttachments((prev) => prev.some((a) => a.root === root && a.path === path) ? prev : [...prev, { root, path, text: file.text, source: 'manual' }])
     } catch (error) {
       setWorkspaceNotice(`无法附加 ${path}：${uiError(error)}`)
     } finally {
@@ -436,54 +436,83 @@ export default function App() {
 
   async function attachMentioned(text: string) {
     const root = workspacePath
-    if (!root) return { ok: true, added: [] as Attachment[], missing: [] as string[] }
-    const fileRows = tree.filter((x) => x.kind === 'file')
+    const empty = { ok: true, added: [] as Attachment[], missing: [] as string[], omit: [] as string[] }
+    if (!root) return empty
+    let scanRows = tree
+    if (text.includes('@')) {
+      try {
+        const fresh = await window.monk.workspaceTree()
+        scanRows = fresh.tree || []
+        setTree(scanRows)
+      } catch (error) {
+        setError(`无法刷新工作区文件列表：${uiError(error)}。为避免发送过期上下文，这次没有发送。`)
+        return { ...empty, ok: false }
+      }
+    }
+    const fileRows = scanRows.filter((x) => x.kind === 'file')
     const refs = mentionRefs(text, fileRows.map((x) => x.path))
-    const folderRefs = mentionFolderRefs(text, tree.filter((x) => x.kind === 'dir').map((x) => x.path))
+    const folderRefs = mentionFolderRefs(text, scanRows.filter((x) => x.kind === 'dir').map((x) => x.path))
     const added: Attachment[] = []
     const notes: string[] = []
+    const folderOmit: string[] = []
     for (const path of refs.listed) {
       try {
         const file = await window.monk.readWorkspaceFile(path)
-        added.push({ root, path, text: file.text })
+        added.push({ root, path, text: file.text, source: 'mention' })
       } catch (error) {
         setError(`无法读取 @${path}：${uiError(error)}。可以删掉这个引用或在「工作区」重新选择目录。`)
-        return { ok: false, added: [] as Attachment[], missing: [] as string[] }
+        return { ...empty, ok: false }
       }
     }
     for (const folder of folderRefs.listed) {
       const selected = selectFolderFiles(fileRows, folder)
+      const successful: string[] = []
       let attached = 0
       let unreadable = 0
+      let overBudget = 0
+      let chars = 0
       for (const row of selected.selected) {
         try {
           const file = await window.monk.readWorkspaceFile(row.path)
-          added.push({ root, path: row.path, text: file.text })
+          if (chars + file.text.length > 24_000) {
+            overBudget++
+            folderOmit.push(row.path)
+            continue
+          }
+          added.push({ root, path: row.path, text: file.text, source: 'folder' })
+          successful.push(row.path)
+          chars += file.text.length
           attached++
         } catch {
           unreadable++
+          folderOmit.push(row.path)
         }
       }
-      const skipped = selected.skipped.length + unreadable
-      notes.push(`@${folder}/ 按预算附加 ${attached}/${selected.total} 个文件${skipped ? `，跳过 ${skipped} 个` : ''}`)
+      const prefix = `${folder.replace(/^\/+|\/+$/g, '')}/`
+      for (const existing of attachments) {
+        if (existing.root === root && existing.source === 'folder' && existing.path.startsWith(prefix) && !successful.includes(existing.path) && !folderOmit.includes(existing.path)) folderOmit.push(existing.path)
+      }
+      const skipped = selected.skipped.length + unreadable + overBudget
+      notes.push(selected.total ? `@${folder}/ 按预算附加 ${attached}/${selected.total} 个文件${skipped ? `，跳过 ${skipped} 个` : ''}` : `@${folder}/ 没有可附加文件`)
     }
     const missing: string[] = []
     for (const path of refs.unlisted) {
       try {
         const file = await window.monk.readWorkspaceFile(path)
-        added.push({ root, path, text: file.text })
+        added.push({ root, path, text: file.text, source: 'mention' })
       } catch {
         missing.push(path)
       }
     }
     missing.push(...folderRefs.unlisted.map((p) => `${p}/`))
     if (missing.length && !window.confirm(`工作区里找不到 ${missing.map((p) => `@${p}`).join('、')}，这些引用不会附加内容。仍然发送？`)) {
-      return { ok: false, added: [] as Attachment[], missing: [] as string[] }
+      return { ...empty, ok: false }
     }
-    if (missing.length) setAttachments((prev) => prev.filter((a) => a.root !== root || !missing.includes(a.path)))
+    const omit = [...new Set([...missing, ...folderOmit])]
+    if (omit.length) setAttachments((prev) => prev.filter((a) => a.root !== root || !omit.includes(a.path)))
     if (added.length) setAttachments((prev) => mergeAttachments(prev, added))
     setContextNotice(notes.join('；'))
-    return { ok: true, added, missing }
+    return { ok: true, added, missing, omit }
   }
 
   function commitMemories(next: MemoryItem[]) {
@@ -571,7 +600,7 @@ export default function App() {
     const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
     const candidate = detectMemoryCandidates(text)[0]
     if (candidate) setMemoryCandidate({ text: candidate, root: workspacePath })
-    await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added, mentioned.missing)
+    await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added, mentioned.omit)
   }
 
   function requireApiKey() {
@@ -619,7 +648,7 @@ export default function App() {
     if (!mentioned.ok || activeRequest.current) return
     setEditingMessageId('')
     setEditDraft('')
-    await generate(activeChat, result.base, result.rollback, result.base.length - 1, mentioned.added, mentioned.missing)
+    await generate(activeChat, result.base, result.rollback, result.base.length - 1, mentioned.added, mentioned.omit)
   }
 
   function stop() {
