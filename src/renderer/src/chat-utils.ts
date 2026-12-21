@@ -216,10 +216,14 @@ export function mentionFolderRefs(text: string, directories: string[], filePaths
   const files = filePaths.map((f) => f.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
   for (const match of text.matchAll(MENTION_PATTERN)) {
     const token = match[1].replace(/^["'“‘]+/, '').replace(/^(?:\.\/)+/, '')
+    const exactDirHit = dirs.find((dir) => token === dir || token === `${dir}/`)
+    if (exactDirHit) {
+      if (!listed.includes(exactDirHit)) listed.push(exactDirHit)
+      continue
+    }
     const fileHit = files.find((path) => token.startsWith(path) && (token.length === path.length || !/[\w./-]/.test(token[path.length])))
     if (fileHit) continue
     const hit = dirs.find((dir) => {
-      if (token === dir || token === `${dir}/`) return true
       if (!token.startsWith(dir) || token.length <= dir.length) return false
       let rest = token.slice(dir.length)
       if (rest.startsWith('/')) rest = rest.slice(1)

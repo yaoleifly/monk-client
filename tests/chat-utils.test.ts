@@ -359,3 +359,7 @@ test('folder mentions stop at ascii parentheses without swallowing parenthesized
 test('deleted ascii-parenthesis files still use cached exact path hints', () => {
   assert.deepEqual(mentionRefs('看 @docs(重点).ts', [], { files: ['docs(重点).ts'] }).unlisted, ['docs(重点).ts'])
 })
+
+test('exact folder matches win over shorter file prefixes', () => {
+  assert.deepEqual(mentionFolderRefs('看 @./docs(archive)/', ['docs(archive)'], ['docs']).listed, ['docs(archive)'])
+})
