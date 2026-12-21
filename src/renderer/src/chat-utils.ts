@@ -159,7 +159,7 @@ const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 const MENTION_PATTERN = /(?<=^|[\s、，。；：！？（【《「『"“‘'])@([^\s@]+)/g
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
-export function mentionRefs(text: string, paths: string[]) {
+export function mentionRefs(text: string, paths: string[], workspaceHints: string[] = []) {
   const listed: string[] = []
   const unlisted: string[] = []
   for (const match of text.matchAll(MENTION_PATTERN)) {
@@ -173,7 +173,7 @@ export function mentionRefs(text: string, paths: string[]) {
     }
     const delimiterIndex = token.search(UNLISTED_DELIMITER)
     const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
-    if (looksLikeFilePath(candidate) && !unlisted.includes(candidate)) unlisted.push(candidate)
+    if (!candidate.endsWith('/') && (looksLikeFilePath(candidate) || looksLikeWorkspacePath(candidate, workspaceHints)) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
   return { listed, unlisted: unlisted.filter((p) => !listed.includes(p)) }
 }
@@ -183,6 +183,15 @@ function looksLikeFilePath(token: string) {
   return /^[\w.\-/\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
 }
 
+
+
+function looksLikeWorkspacePath(token: string, hints: string[]) {
+  if (!token || !token.includes('/') || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
+  return hints.some((raw) => {
+    const hint = raw.replace(/^\/+|\/+$/g, '')
+    return !!hint && (token === hint || token.startsWith(`${hint}/`))
+  })
+}
 
 export function mentionFolderRefs(text: string, directories: string[]) {
   const listed: string[] = []

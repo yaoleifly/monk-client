@@ -289,3 +289,10 @@ test('folder mentions survive a trailing slash before punctuation and prose', ()
 test('folder mentions do not swallow Chinese filenames after a slash', () => {
   assert.deepEqual(mentionFolderRefs('看 @src/配置.ts', ['src']), { listed: [], unlisted: [] })
 })
+
+test('extensionless workspace file mentions use directories and cached paths as hints', () => {
+  assert.deepEqual(mentionRefs('看 @src/README', [], ['src']).unlisted, ['src/README'])
+  assert.deepEqual(mentionRefs('看 @src/README', [], ['src/README']).unlisted, ['src/README'])
+  assert.deepEqual(mentionRefs('看 @types/node', [], []).unlisted, [])
+  assert.deepEqual(mentionRefs('看 @src/，继续', [], ['src']).unlisted, [])
+})
