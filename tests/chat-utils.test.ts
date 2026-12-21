@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, chatToMarkdown, closeUnclosedFences, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, omitStaleAttachmentPaths, mergeAttachments, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown,
+  classifyFolderAttachmentOmissions, closeUnclosedFences, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, omitStaleAttachmentPaths, mergeAttachments, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -317,4 +318,25 @@ test('folder refreshes preserve manual and direct mention attachment provenance'
 test('existing folders are not treated as missing files', () => {
   assert.deepEqual(mentionRefs('看 @src/components', [], { dirs: ['src', 'src/components'] }).unlisted, [])
   assert.deepEqual(mentionRefs('看 @README', [], { files: ['README'] }).unlisted, ['README'])
+})
+
+test('folder omissions remove deleted explicit files but preserve budgeted explicit files', () => {
+  const existing = [
+    { path: 'src/deleted.ts', source: 'manual' as const },
+    { path: 'src/large.ts', source: 'manual' as const },
+    { path: 'src/cached.ts', source: 'folder' as const },
+    { path: 'src/fresh.ts', source: 'folder' as const }
+  ]
+  assert.deepEqual(
+    classifyFolderAttachmentOmissions(existing, ['src/large.ts', 'src/cached.ts', 'src/fresh.ts'], ['src/fresh.ts'], [], 'src/'),
+    { stale: ['src/deleted.ts'], managed: ['src/cached.ts'] }
+  )
+})
+
+test('folder omissions treat unreadable explicit files as stale', () => {
+  const existing = [{ path: 'src/locked.ts', source: 'manual' as const }]
+  assert.deepEqual(
+    classifyFolderAttachmentOmissions(existing, ['src/locked.ts'], [], ['src/locked.ts'], 'src/').stale,
+    ['src/locked.ts']
+  )
 })

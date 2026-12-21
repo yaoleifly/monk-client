@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, omitStaleAttachmentPaths, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
+import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, classifyFolderAttachmentOmissions, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, omitStaleAttachmentPaths, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
 type Message = { id: string; role: Role; content: string; reasoning?: string; at: number; error?: boolean; usage?: any }
@@ -470,6 +470,7 @@ export default function App() {
     for (const folder of folderRefs.listed) {
       const selected = selectFolderFiles(fileRows, folder)
       const successful: string[] = []
+      const unreadablePaths: string[] = []
       let attached = 0
       let unreadable = 0
       let overBudget = 0
@@ -479,7 +480,6 @@ export default function App() {
           const file = await window.monk.readWorkspaceFile(row.path)
           if (chars + file.text.length > 24_000) {
             overBudget++
-            folderOmit.push(row.path)
             continue
           }
           added.push({ root, path: row.path, text: file.text, source: 'folder' })
@@ -488,13 +488,18 @@ export default function App() {
           attached++
         } catch {
           unreadable++
-          folderOmit.push(row.path)
+          unreadablePaths.push(row.path)
         }
       }
       const prefix = `${folder.replace(/^\/+|\/+$/g, '')}/`
-      for (const existing of attachments) {
-        if (existing.root === root && existing.source === 'folder' && existing.path.startsWith(prefix) && !successful.includes(existing.path) && !folderOmit.includes(existing.path)) folderOmit.push(existing.path)
-      }
+      const omissions = classifyFolderAttachmentOmissions(
+        attachments.filter((a) => a.root === root),
+        fileRows.map((x) => x.path),
+        successful,
+        unreadablePaths,
+        prefix
+      )
+      folderOmit.push(...omissions.stale, ...omissions.managed)
       const skipped = selected.skipped.length + unreadable + overBudget
       notes.push(selected.total ? `@${folder}/ 按预算附加 ${attached}/${selected.total} 个文件${skipped ? `，跳过 ${skipped} 个` : ''}` : `@${folder}/ 没有可附加文件`)
     }

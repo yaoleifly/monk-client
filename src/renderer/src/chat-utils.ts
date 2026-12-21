@@ -274,6 +274,30 @@ export function preserveExplicitAttachmentSources<T extends { root: string; path
   })
 }
 
+
+export function classifyFolderAttachmentOmissions<T extends { path: string; source?: AttachmentSource }>(
+  existing: T[],
+  visiblePaths: string[],
+  successfulPaths: string[],
+  unreadablePaths: string[],
+  prefix: string
+) {
+  const visible = new Set(visiblePaths)
+  const successful = new Set(successfulPaths)
+  const unreadable = new Set(unreadablePaths)
+  const stale: string[] = []
+  const managed: string[] = []
+  for (const item of existing) {
+    if (!item.path.startsWith(prefix) || successful.has(item.path)) continue
+    if (!visible.has(item.path) || unreadable.has(item.path)) {
+      stale.push(item.path)
+    } else if (item.source === 'folder') {
+      managed.push(item.path)
+    }
+  }
+  return { stale, managed }
+}
+
 export function omitStaleAttachmentPaths(missing: string[], folderOmit: string[], added: { path: string }[]) {
   const fresh = new Set(added.map((a) => a.path))
   return [...new Set([...missing, ...folderOmit.filter((path) => !fresh.has(path))])]
