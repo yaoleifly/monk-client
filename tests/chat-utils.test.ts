@@ -380,3 +380,8 @@ test('full-width annotations after an extension do not hide file paths', () => {
   assert.deepEqual(mentionRefs('看 @.eslintrc.json（旧版）', []).unlisted, ['.eslintrc.json'])
   assert.deepEqual(mentionRefs('看 @docs(v2).md', []).unlisted, ['docs(v2).md'])
 })
+
+test('parentheses before a later extension stay inside dotted file paths', () => {
+  assert.deepEqual(mentionRefs('看 @.github/release.v2(draft).md', []).unlisted, ['.github/release.v2(draft).md'])
+  assert.deepEqual(mentionRefs('看 @.eslintrc.json（旧版）', []).unlisted, ['.eslintrc.json'])
+})

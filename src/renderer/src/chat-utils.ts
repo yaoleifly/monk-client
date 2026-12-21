@@ -161,12 +161,20 @@ const MENTION_PATH_CONTINUATION = /[\w./+-]/
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 const FOLDER_REFERENCE_DELIMITER = /[,;:!?()\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
+function parentheticalIntroducesExtension(token: string, openIndex: number) {
+  const asciiClose = token.indexOf(')', openIndex + 1)
+  const fullClose = token.indexOf('）', openIndex + 1)
+  const closes = [asciiClose, fullClose].filter((i) => i >= 0)
+  if (!closes.length) return false
+  return /^\.[A-Za-z0-9]{1,8}/.test(token.slice(Math.min(...closes) + 1))
+}
+
 function mentionDelimiterIndex(token: string) {
   let parens = 0
   for (let i = 0; i < token.length; i++) {
     const ch = token[i]
     if (ch === '(' || ch === '（') {
-      if (looksLikeFilePath(token.slice(0, i))) return i
+      if (looksLikeFilePath(token.slice(0, i)) && !parentheticalIntroducesExtension(token, i)) return i
       parens++
       continue
     }
