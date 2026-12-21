@@ -159,7 +159,7 @@ export default function App() {
   })
   const [memoryDraft, setMemoryDraft] = useState('')
   const [memoryScope, setMemoryScope] = useState<'global' | 'project'>('global')
-  const [memoryCandidate, setMemoryCandidate] = useState('')
+  const [memoryCandidate, setMemoryCandidate] = useState<{ text: string; root: string } | null>(null)
   const [editingMemoryId, setEditingMemoryId] = useState('')
 
   const [workspacePath, setWorkspacePath] = useState('')
@@ -526,11 +526,12 @@ export default function App() {
   }
 
   function saveMemoryCandidate(scope: 'global' | 'project') {
-    const text = memoryCandidate.trim()
-    if (!text) return
-    const project = scope === 'project' && workspacePath
-    if (!commitMemories([{ id: uid(), scope: project ? 'project' : 'global', root: project ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...memories])) return
-    setMemoryCandidate('')
+    const candidate = memoryCandidate
+    const text = candidate?.text.trim()
+    if (!candidate || !text) return
+    const project = scope === 'project' && candidate.root
+    if (!commitMemories([{ id: uid(), scope: project ? 'project' : 'global', root: project ? candidate.root : '', text, enabled: true, updatedAt: Date.now() }, ...memories])) return
+    setMemoryCandidate(null)
     setContextNotice(`已保存${project ? '当前项目' : '全局'}记忆；可在「记忆」面板编辑或删除。`)
   }
 
@@ -569,7 +570,7 @@ export default function App() {
     setMention(null)
     const title = chat.messages.length || (chat.title && chat.title !== '新会话') ? chat.title : text.slice(0, 24)
     const candidate = detectMemoryCandidates(text)[0]
-    if (candidate) setMemoryCandidate(candidate)
+    if (candidate) setMemoryCandidate({ text: candidate, root: workspacePath })
     await generate({ ...chat, title }, [...chat.messages, userMsg], undefined, undefined, mentioned.added, mentioned.missing)
   }
 
@@ -872,10 +873,10 @@ export default function App() {
         {contextNotice && <div className="generation-notice" role="status">{contextNotice}<button onClick={() => setContextNotice('')}>知道了</button></div>}
         {memoryCandidate && (
           <div className="generation-notice memory-candidate" role="status">
-            <span>发现可保存的记忆：{memoryCandidate}</span>
+            <span>发现可保存的记忆：{memoryCandidate.text}</span>
             <button onClick={() => saveMemoryCandidate('global')}>存为全局</button>
-            <button onClick={() => saveMemoryCandidate('project')} disabled={!workspacePath}>存为项目</button>
-            <button onClick={() => setMemoryCandidate('')}>忽略</button>
+            <button onClick={() => saveMemoryCandidate('project')} disabled={!memoryCandidate.root}>存为项目</button>
+            <button onClick={() => setMemoryCandidate(null)}>忽略</button>
           </div>
         )}
         {streaming && !streamingHere && (
