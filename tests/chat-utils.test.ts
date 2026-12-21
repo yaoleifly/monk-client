@@ -370,3 +370,8 @@ test('plus continuations do not resolve to shorter cached files', () => {
     ['config/.config+local']
   )
 })
+
+test('uncached parenthesized file references stay missing instead of becoming folders', () => {
+  assert.deepEqual(mentionFolderRefs('看 @docs(v2).md', ['docs']), { listed: [], unlisted: [] })
+  assert.deepEqual(mentionRefs('看 @docs(v2).md', []).unlisted, ['docs(v2).md'])
+})

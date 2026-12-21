@@ -161,6 +161,30 @@ const MENTION_PATH_CONTINUATION = /[\w./+-]/
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 const FOLDER_REFERENCE_DELIMITER = /[,;:!?()\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
+function mentionDelimiterIndex(token: string) {
+  let parens = 0
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i]
+    if (ch === '(' || ch === '（') {
+      parens++
+      continue
+    }
+    if (ch === ')' || ch === '）') {
+      if (parens) {
+        parens--
+        continue
+      }
+      return i
+    }
+    if (!parens && UNLISTED_DELIMITER.test(ch)) return i
+  }
+  return -1
+}
+
+function looksLikeParenthesizedFileSuffix(rest: string) {
+  return /^[（(][^)）]*[)）]\.[A-Za-z0-9]{1,8}/.test(rest)
+}
+
 export type WorkspaceMentionHints = { dirs?: string[]; files?: string[] }
 
 export function mentionRefs(text: string, paths: string[], workspaceHints: WorkspaceMentionHints = {}) {
@@ -184,7 +208,7 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
       if (!unlisted.includes(cachedHit)) unlisted.push(cachedHit)
       continue
     }
-    const delimiterIndex = token.search(UNLISTED_DELIMITER)
+    const delimiterIndex = mentionDelimiterIndex(token)
     const candidate = (delimiterIndex >= 0 ? token.slice(0, delimiterIndex) : token).replace(TRAILING_PUNCT, '').replace(/^\.\//, '')
     if (!candidate.endsWith('/') && (looksLikeFilePath(candidate) || looksLikeWorkspacePath(candidate, workspaceHints)) && !unlisted.includes(candidate)) unlisted.push(candidate)
   }
@@ -193,7 +217,7 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
 
 function looksLikeFilePath(token: string) {
   if (!token || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
-  return /^[\w.\+/\-\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
+  return /^[\w.\+/()\-\u4e00-\u9fff（）]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
 }
 
 
@@ -228,7 +252,7 @@ export function mentionFolderRefs(text: string, directories: string[], filePaths
       if (!token.startsWith(dir) || token.length <= dir.length) return false
       let rest = token.slice(dir.length)
       if (rest.startsWith('/')) rest = rest.slice(1)
-      return !!rest && FOLDER_REFERENCE_DELIMITER.test(rest[0])
+      return !!rest && FOLDER_REFERENCE_DELIMITER.test(rest[0]) && !looksLikeParenthesizedFileSuffix(rest)
     })
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
