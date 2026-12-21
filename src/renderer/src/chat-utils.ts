@@ -157,6 +157,7 @@ export function mentionedPaths(text: string, paths: string[]) {
 
 const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 const MENTION_PATTERN = /(?<=^|[\s、，。；：！？（【《「『"“‘'])@([^\s@]+)/g
+const MENTION_PATH_CONTINUATION = /[\w./+-]/
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 const FOLDER_REFERENCE_DELIMITER = /[,;:!?()\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
@@ -168,7 +169,7 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
   for (const match of text.matchAll(MENTION_PATTERN)) {
     const token = match[1].replace(/^[\"'“‘]+/, '')
     const hit = paths
-      .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
+      .filter((p) => token.startsWith(p) && (token.length === p.length || !MENTION_PATH_CONTINUATION.test(token[p.length])))
       .sort((a, b) => b.length - a.length)[0]
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
@@ -177,7 +178,7 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
     const cachedHit = (workspaceHints.files || [])
       .map((f) => f.replace(/^\/+|\/+$/g, ''))
       .filter(Boolean)
-      .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
+      .filter((p) => token.startsWith(p) && (token.length === p.length || !MENTION_PATH_CONTINUATION.test(token[p.length])))
       .sort((a, b) => b.length - a.length)[0]
     if (cachedHit) {
       if (!unlisted.includes(cachedHit)) unlisted.push(cachedHit)
@@ -192,7 +193,7 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
 
 function looksLikeFilePath(token: string) {
   if (!token || token.includes('..') || token.startsWith('/') || /^[a-z][\w+.-]*:/i.test(token)) return false
-  return /^[\w.\-/\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
+  return /^[\w.\+/\-\u4e00-\u9fff]+$/.test(token) && /\.[A-Za-z0-9]{1,8}$/.test(token) && !/^\.[A-Za-z0-9]+$/.test(token)
 }
 
 
@@ -221,7 +222,7 @@ export function mentionFolderRefs(text: string, directories: string[], filePaths
       if (!listed.includes(exactDirHit)) listed.push(exactDirHit)
       continue
     }
-    const fileHit = files.find((path) => token.startsWith(path) && (token.length === path.length || !/[\w./-]/.test(token[path.length])))
+    const fileHit = files.find((path) => token.startsWith(path) && (token.length === path.length || !MENTION_PATH_CONTINUATION.test(token[path.length])))
     if (fileHit) continue
     const hit = dirs.find((dir) => {
       if (!token.startsWith(dir) || token.length <= dir.length) return false

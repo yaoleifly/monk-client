@@ -363,3 +363,10 @@ test('deleted ascii-parenthesis files still use cached exact path hints', () => 
 test('exact folder matches win over shorter file prefixes', () => {
   assert.deepEqual(mentionFolderRefs('看 @./docs(archive)/', ['docs(archive)'], ['docs']).listed, ['docs(archive)'])
 })
+
+test('plus continuations do not resolve to shorter cached files', () => {
+  assert.deepEqual(
+    mentionRefs('看 @config/.config+local', [], { dirs: ['config'], files: ['config/.config'] }).unlisted,
+    ['config/.config+local']
+  )
+})
