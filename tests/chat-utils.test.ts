@@ -349,3 +349,13 @@ test('folder mentions normalize leading dot slash', () => {
 test('folder mentions do not swallow plus-prefixed filenames', () => {
   assert.deepEqual(mentionFolderRefs('看 @./src/routes/+page.svelte', ['src', 'src/routes']), { listed: [], unlisted: [] })
 })
+
+test('folder mentions stop at ascii parentheses without swallowing parenthesized files', () => {
+  assert.deepEqual(mentionFolderRefs('看 @docs(重点)', ['docs']).listed, ['docs'])
+  assert.deepEqual(mentionFolderRefs('看 @docs(重点).ts', ['docs'], ['docs(重点).ts']), { listed: [], unlisted: [] })
+  assert.deepEqual(mentionRefs('看 @docs(重点).ts', ['docs(重点).ts']).listed, ['docs(重点).ts'])
+})
+
+test('deleted ascii-parenthesis files still use cached exact path hints', () => {
+  assert.deepEqual(mentionRefs('看 @docs(重点).ts', [], { files: ['docs(重点).ts'] }).unlisted, ['docs(重点).ts'])
+})

@@ -158,6 +158,7 @@ export function mentionedPaths(text: string, paths: string[]) {
 const TRAILING_PUNCT = /[,.;:!?)\]}>'"，。；：！？、）】》」』]+$/
 const MENTION_PATTERN = /(?<=^|[\s、，。；：！？（【《「『"“‘'])@([^\s@]+)/g
 const UNLISTED_DELIMITER = /[,;:!?)\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
+const FOLDER_REFERENCE_DELIMITER = /[,;:!?()\]}>'"“”‘’，。；：！？、（【《「『）】》」』]/
 
 export type WorkspaceMentionHints = { dirs?: string[]; files?: string[] }
 
@@ -171,6 +172,15 @@ export function mentionRefs(text: string, paths: string[], workspaceHints: Works
       .sort((a, b) => b.length - a.length)[0]
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
+      continue
+    }
+    const cachedHit = (workspaceHints.files || [])
+      .map((f) => f.replace(/^\/+|\/+$/g, ''))
+      .filter(Boolean)
+      .filter((p) => token.startsWith(p) && (token.length === p.length || !/[\w./-]/.test(token[p.length])))
+      .sort((a, b) => b.length - a.length)[0]
+    if (cachedHit) {
+      if (!unlisted.includes(cachedHit)) unlisted.push(cachedHit)
       continue
     }
     const delimiterIndex = token.search(UNLISTED_DELIMITER)
@@ -199,18 +209,21 @@ function looksLikeWorkspacePath(token: string, hints: WorkspaceMentionHints) {
   })
 }
 
-export function mentionFolderRefs(text: string, directories: string[]) {
+export function mentionFolderRefs(text: string, directories: string[], filePaths: string[] = []) {
   const listed: string[] = []
   const unlisted: string[] = []
   const dirs = directories.map((d) => d.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
+  const files = filePaths.map((f) => f.replace(/^\/+|\/+$/g, '')).filter(Boolean).sort((a, b) => b.length - a.length)
   for (const match of text.matchAll(MENTION_PATTERN)) {
     const token = match[1].replace(/^["'“‘]+/, '').replace(/^(?:\.\/)+/, '')
+    const fileHit = files.find((path) => token.startsWith(path) && (token.length === path.length || !/[\w./-]/.test(token[path.length])))
+    if (fileHit) continue
     const hit = dirs.find((dir) => {
       if (token === dir || token === `${dir}/`) return true
       if (!token.startsWith(dir) || token.length <= dir.length) return false
       let rest = token.slice(dir.length)
       if (rest.startsWith('/')) rest = rest.slice(1)
-      return !!rest && UNLISTED_DELIMITER.test(rest[0])
+      return !!rest && FOLDER_REFERENCE_DELIMITER.test(rest[0])
     })
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
