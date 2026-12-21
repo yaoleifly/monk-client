@@ -375,3 +375,8 @@ test('uncached parenthesized file references stay missing instead of becoming fo
   assert.deepEqual(mentionFolderRefs('看 @docs(v2).md', ['docs']), { listed: [], unlisted: [] })
   assert.deepEqual(mentionRefs('看 @docs(v2).md', []).unlisted, ['docs(v2).md'])
 })
+
+test('full-width annotations after an extension do not hide file paths', () => {
+  assert.deepEqual(mentionRefs('看 @.eslintrc.json（旧版）', []).unlisted, ['.eslintrc.json'])
+  assert.deepEqual(mentionRefs('看 @docs(v2).md', []).unlisted, ['docs(v2).md'])
+})

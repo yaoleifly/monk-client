@@ -166,6 +166,7 @@ function mentionDelimiterIndex(token: string) {
   for (let i = 0; i < token.length; i++) {
     const ch = token[i]
     if (ch === '(' || ch === '（') {
+      if (looksLikeFilePath(token.slice(0, i))) return i
       parens++
       continue
     }
