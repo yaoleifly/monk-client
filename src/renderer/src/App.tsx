@@ -106,6 +106,15 @@ function persistChats(chats: Chat[]) {
   }
 }
 
+function writeStoredJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function emptyChat(): Chat {
   return { id: uid(), title: '新会话', model: 'monk-coding', messages: [], updatedAt: Date.now() }
 }
@@ -186,12 +195,8 @@ export default function App() {
   }, [chats])
 
   useEffect(() => {
-    localStorage.setItem('monk-client-skills', JSON.stringify(activeSkills))
+    if (!writeStoredJson('monk-client-skills', activeSkills)) setError('本地存储空间不足，Skill 启用状态可能不会保留到下次启动。')
   }, [activeSkills])
-
-  useEffect(() => {
-    localStorage.setItem('monk-client-memories', JSON.stringify(memories))
-  }, [memories])
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -481,15 +486,22 @@ export default function App() {
     return { ok: true, added, missing }
   }
 
+  function commitMemories(next: MemoryItem[]) {
+    if (!writeStoredJson('monk-client-memories', next)) {
+      setError('本地存储空间不足，记忆没有保存。可先删除旧会话或导出后清理。')
+      return false
+    }
+    setMemories(next)
+    return true
+  }
+
   function saveMemory() {
     const text = memoryDraft.trim()
     if (!text) return
-    if (editingMemoryId) {
-      setMemories((prev) => prev.map((m) => m.id === editingMemoryId ? { ...m, text, updatedAt: Date.now() } : m))
-    } else {
-      const scope = memoryScope === 'project' && workspacePath ? 'project' : 'global'
-      setMemories((prev) => [{ id: uid(), scope, root: scope === 'project' ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...prev])
-    }
+    const next = editingMemoryId
+      ? memories.map((m) => m.id === editingMemoryId ? { ...m, text, updatedAt: Date.now() } : m)
+      : [{ id: uid(), scope: memoryScope === 'project' && workspacePath ? 'project' as const : 'global' as const, root: memoryScope === 'project' && workspacePath ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...memories]
+    if (!commitMemories(next)) return
     setMemoryDraft('')
     setEditingMemoryId('')
   }
@@ -501,12 +513,12 @@ export default function App() {
   }
 
   function toggleMemory(item: MemoryItem) {
-    setMemories((prev) => prev.map((m) => m.id === item.id ? { ...m, enabled: !m.enabled, updatedAt: Date.now() } : m))
+    commitMemories(memories.map((m) => m.id === item.id ? { ...m, enabled: !m.enabled, updatedAt: Date.now() } : m))
   }
 
   function deleteMemory(item: MemoryItem) {
     if (!window.confirm('删除这条记忆？之后的对话不会再使用。')) return
-    setMemories((prev) => prev.filter((m) => m.id !== item.id))
+    if (!commitMemories(memories.filter((m) => m.id !== item.id))) return
     if (editingMemoryId === item.id) {
       setEditingMemoryId('')
       setMemoryDraft('')
@@ -517,7 +529,7 @@ export default function App() {
     const text = memoryCandidate.trim()
     if (!text) return
     const project = scope === 'project' && workspacePath
-    setMemories((prev) => [{ id: uid(), scope: project ? 'project' : 'global', root: project ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...prev])
+    if (!commitMemories([{ id: uid(), scope: project ? 'project' : 'global', root: project ? workspacePath : '', text, enabled: true, updatedAt: Date.now() }, ...memories])) return
     setMemoryCandidate('')
     setContextNotice(`已保存${project ? '当前项目' : '全局'}记忆；可在「记忆」面板编辑或删除。`)
   }
