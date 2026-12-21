@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeMemories, applyMention, chatToMarkdown, closeUnclosedFences, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
+import { activeMemories, applyMention, chatToMarkdown, closeUnclosedFences, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionedPaths, mentionRefs, omitStaleAttachmentPaths, mergeAttachments, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex } from '../src/renderer/src/chat-utils.ts'
 
 const history = [
   { id: 'u1', role: 'user' as const, content: '第一问' },
@@ -295,4 +295,9 @@ test('extensionless workspace file mentions use directories and cached paths as 
   assert.deepEqual(mentionRefs('看 @src/README', [], ['src/README']).unlisted, ['src/README'])
   assert.deepEqual(mentionRefs('看 @types/node', [], []).unlisted, [])
   assert.deepEqual(mentionRefs('看 @src/，继续', [], ['src']).unlisted, [])
+})
+
+test('folder omissions never drop files freshly attached by another reference', () => {
+  assert.deepEqual(omitStaleAttachmentPaths([], ['src/a.ts', 'src/b.ts'], [{ path: 'src/a.ts' }]), ['src/b.ts'])
+  assert.deepEqual(omitStaleAttachmentPaths(['missing.ts'], [], []), ['missing.ts'])
 })

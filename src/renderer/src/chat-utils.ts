@@ -257,6 +257,12 @@ export function selectFolderFiles(entries: WorkspaceFileEntry[], folder: string,
   return { selected, skipped, total: files.length, bytes }
 }
 
+
+export function omitStaleAttachmentPaths(missing: string[], folderOmit: string[], added: { path: string }[]) {
+  const fresh = new Set(added.map((a) => a.path))
+  return [...new Set([...missing, ...folderOmit.filter((path) => !fresh.has(path))])]
+}
+
 export function mergeAttachments<T extends { root: string; path: string }>(current: T[], fresh: T[]) {
   const same = (a: T, b: T) => a.root === b.root && a.path === b.path
   return [...current.map((a) => fresh.find((f) => same(a, f)) || a), ...fresh.filter((f) => !current.some((a) => same(a, f)))]
