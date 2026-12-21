@@ -499,6 +499,16 @@ export default function App() {
         unreadablePaths,
         prefix
       )
+      for (const path of omissions.stale) {
+        const existing = attachments.find((a) => a.root === root && a.path === path)
+        if (!existing) continue
+        try {
+          const file = await window.monk.readWorkspaceFile(path)
+          added.push({ root, path, text: file.text, source: existing.source })
+        } catch {
+          // Truly missing or unreadable files stay in omissions.stale.
+        }
+      }
       folderOmit.push(...omissions.stale, ...omissions.managed)
       const skipped = selected.skipped.length + unreadable + overBudget
       notes.push(selected.total ? `@${folder}/ 按预算附加 ${attached}/${selected.total} 个文件${skipped ? `，跳过 ${skipped} 个` : ''}` : `@${folder}/ 没有可附加文件`)
