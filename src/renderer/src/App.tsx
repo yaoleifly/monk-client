@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import hljs from 'highlight.js/lib/common'
+import 'highlight.js/styles/github-dark.css'
 import { CONTEXT_WARN_TOKENS, activeMemories, applyMention, chatToMarkdown, classifyFolderAttachmentOmissions, detectMemoryCandidates, attachmentsForWorkspace, editedHistory, estimateTokens, extractArtifacts, findInThread, isModShortcut, isSendKey, matchRanges, mentionAt, mentionFolderRefs, mentionRefs, mergeAttachments, omitStaleAttachmentPaths, preserveExplicitAttachmentSources, previewDocument, previewKind, rankMentionFiles, selectFolderFiles, sortThreads, stepIndex, type Artifact, type MemoryItem } from './chat-utils'
 
 type Role = 'user' | 'assistant'
@@ -64,6 +66,7 @@ function Markdown({ text }: { text: string }) {
   }, [text])
   useEffect(() => {
     ref.current?.querySelectorAll('pre').forEach((pre) => {
+      pre.querySelectorAll('code').forEach((block) => hljs.highlightElement(block as HTMLElement))
       pre.querySelectorAll('.code-copy').forEach((el) => el.remove())
       const button = document.createElement('button')
       button.type = 'button'
@@ -86,6 +89,20 @@ function Markdown({ text }: { text: string }) {
     window.setTimeout(() => { button.textContent = '复制代码' }, 1500)
   }
   return <div ref={ref} className="markdown" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+
+function ArtifactCode({ content, language }: { content: string; language: string }) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.textContent = content
+    el.className = hljs.getLanguage(language) ? `language-${language}` : ''
+    el.removeAttribute('data-highlighted')
+    hljs.highlightElement(el)
+  }, [content, language])
+  return <pre className="artifact-code"><code ref={ref} /></pre>
 }
 
 function persistChats(chats: Chat[]) {
@@ -1195,7 +1212,7 @@ export default function App() {
                     </div>
                   </>
                 ) : (
-                  <pre>{a.content.slice(0, 1200)}{a.content.length > 1200 ? '\n…' : ''}</pre>
+                  <ArtifactCode content={a.content.slice(0, 1200) + (a.content.length > 1200 ? '\n…' : '')} language={a.language} />
                 )}
                 <div className="row">
                   {previewKind(a) && preview?.id !== a.id && <button className="primary" onClick={() => openPreview(a)}>预览</button>}

@@ -18,6 +18,7 @@
   "dependencies": {
     "@vitejs/plugin-react": "latest",
     "dompurify": "latest",
+    "highlight.js": "^11.13.0",
     "marked": "latest",
     "react": "latest",
     "react-dom": "latest"

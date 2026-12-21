@@ -32,6 +32,7 @@
 - [x] 消息编辑重发、代码块内复制、上下文长度提示（估算值）。
 - [x] 切换工作区时隔离旧附件，附件读取失败可见。
 - [x] 线程内查找（Cmd/Ctrl+F）、Enter 发送 / Shift+Enter 换行（输入法安全）、Cmd/Ctrl+N 新会话。
+- [x] 聊天代码块与 Artifacts 代码预览语法高亮。
 - [ ] 完成停止/重新生成与 artifact 保存的授权 UI 回归和真实 QA Key 验收。
 
 验收：真实 `sk-monk-*` 下能完成流式回答，用户可中途停止；代码块能成为 artifact 并保存进 workspace。
@@ -77,6 +78,14 @@
 - 修复两个存量硬伤：folder 补全标签不再空白、超大普通文件不会吃光整个 folder 预算；生成结束后未闭合代码 fence 可作为 artifact 导出，流式中途仍不导出半截文件。
 - `npm run test:chat` 38 项、`npm run typecheck`、`npm run build` 通过。本会话没有新的 UI 驱动测试授权，未录屏，也未调用真实模型。
 - 下一轮：diff 审批 + undo checkpoint，或代码语法高亮。
+
+
+### 2026-12-21 迭代记录
+
+- 聊天 Markdown 代码块和 Artifacts 离线代码预览接入 highlight.js 语法高亮；复制仍取原始纯文本，不受高亮节点影响。
+- 同时完成 PR #1 多轮 Review 修复：`@file`/`@folder` 对中文、括号、点开头、plus、嵌套目录、删除文件和扫描隐藏文件的解析/缓存一致性显著增强。
+- `npm run test:chat` 57 项、`npm run typecheck`、`npm run build` 通过。本轮无 UI 驱动测试授权，未录屏，也未调用真实模型。
+- 下一轮：diff 审批 + undo checkpoint。
 
 ## Phase 2 — 本地工作区 Copilot
 
