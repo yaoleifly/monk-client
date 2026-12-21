@@ -282,15 +282,34 @@ export default function App() {
     if (!searchOpen || !searchQuery.trim() || !root) return
     const all: Range[] = []
     const current: Range[] = []
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const el = node.parentElement
-      if (!el || el.closest('.code-copy, .message-actions, .message-role, textarea')) continue
-      const inCurrent = !!currentMatchId && el.closest('[data-mid]')?.getAttribute('data-mid') === currentMatchId
-      for (const hit of matchRanges(node.textContent || '', searchQuery)) {
+    for (const messageEl of Array.from(root.querySelectorAll('[data-mid]'))) {
+      const searchRoot = messageEl.querySelector('.markdown') || messageEl
+      const walker = document.createTreeWalker(searchRoot, NodeFilter.SHOW_TEXT)
+      const nodes: Text[] = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement
+        if (!el || el.closest('.code-copy, .message-actions, .message-role, textarea')) continue
+        if (node.textContent) nodes.push(node as Text)
+      }
+      const lengths = nodes.map((node) => node.data.length)
+      const combined = nodes.map((node) => node.data).join('')
+      const pointAt = (offset: number) => {
+        let position = 0
+        for (let i = 0; i < nodes.length; i++) {
+          if (offset <= position + lengths[i]) return { node: nodes[i], offset: offset - position }
+          position += lengths[i]
+        }
+        const last = nodes[nodes.length - 1]
+        return last ? { node: last, offset: last.data.length } : null
+      }
+      const inCurrent = !!currentMatchId && messageEl.getAttribute('data-mid') === currentMatchId
+      for (const hit of matchRanges(combined, searchQuery)) {
+        const start = pointAt(hit.start)
+        const end = pointAt(hit.end)
+        if (!start || !end) continue
         const range = new Range()
-        range.setStart(node, hit.start)
-        range.setEnd(node, hit.end)
+        range.setStart(start.node, start.offset)
+        range.setEnd(end.node, end.offset)
         ;(inCurrent ? current : all).push(range)
       }
     }
