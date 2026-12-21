@@ -71,7 +71,7 @@ const HLJS_LANGUAGE_ALIASES: Record<string, string> = {
 function highlightCodeBlock(block: HTMLElement, explicitLanguage = '') {
   const classLanguage = [...block.classList].find((name) => name.startsWith('language-'))?.slice('language-'.length) || ''
   const requested = (explicitLanguage || classLanguage).toLowerCase()
-  const normalized = HLJS_LANGUAGE_ALIASES[requested] || requested
+  const normalized = Object.prototype.hasOwnProperty.call(HLJS_LANGUAGE_ALIASES, requested) ? HLJS_LANGUAGE_ALIASES[requested] : requested
   const language = normalized && hljs.getLanguage(normalized) ? normalized : ''
   const source = block.innerText ?? block.textContent ?? ''
   const result = language
