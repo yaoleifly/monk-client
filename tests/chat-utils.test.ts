@@ -345,3 +345,7 @@ test('folder mentions normalize leading dot slash', () => {
   assert.deepEqual(mentionFolderRefs('看 @./src/tool', ['src/tool']).listed, ['src/tool'])
   assert.deepEqual(mentionRefs('看 @./src/tool', [], { dirs: ['src', 'src/tool'] }).unlisted, [])
 })
+
+test('folder mentions do not swallow plus-prefixed filenames', () => {
+  assert.deepEqual(mentionFolderRefs('看 @./src/routes/+page.svelte', ['src', 'src/routes']), { listed: [], unlisted: [] })
+})

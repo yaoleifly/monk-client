@@ -210,7 +210,7 @@ export function mentionFolderRefs(text: string, directories: string[]) {
       if (!token.startsWith(dir) || token.length <= dir.length) return false
       let rest = token.slice(dir.length)
       if (rest.startsWith('/')) rest = rest.slice(1)
-      return !!rest && !/[\w./\u4e00-\u9fff-]/.test(rest[0])
+      return !!rest && UNLISTED_DELIMITER.test(rest[0])
     })
     if (hit) {
       if (!listed.includes(hit)) listed.push(hit)
